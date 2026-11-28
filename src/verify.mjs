@@ -145,8 +145,19 @@ try {
     assert.equal(afterRestore.structuredContent.trashCount, 0, 'Trash should be empty after restore');
     assert.equal(afterRestore.structuredContent.activeMap.title, 'Raft Consensus Study');
 
-    // Verify Fix 3 & 4 markers present in bundled UI HTML
-    assert(html.includes('reading-drawer'), 'Reading drawer missing in UI bundle');
+    // Verify Fix 3, 4 & v1.0.2 Synthesis Reader + notes persistence
+    await client.callTool({
+      name: 'upsert_node',
+      arguments: {
+        title: 'Leader Lease Details',
+        kind: 'branch',
+        notes: '- Clock drift bound\n- Read-only quorum bypass',
+        takeaway: 'Bounded clock lease avoids read quorum',
+      },
+    });
+    const withNotes = await client.callTool({ name: 'app_get_state', arguments: {} });
+    assert(withNotes.structuredContent.activeMap.nodes.some((n) => n.notes?.includes('Clock drift bound')), 'notes field was not persisted');
+    assert(html.includes('reading-drawer') && html.includes('btn-overview') && html.includes('rollup-box'), 'Synthesis reader markers missing in UI bundle');
     assert(html.includes('btn-clear-pill'), 'Clear context pill button missing in UI bundle');
 
     console.log('MARKETPLACE_RELEASE_VERIFIED_OK', {

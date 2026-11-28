@@ -4,6 +4,13 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 
+const STATUS_ICON = {
+  todo: '⬜',
+  learning: '🟦',
+  review: '🟨',
+  mastered: '🟩',
+};
+
 const I18N = {
   en: {
     status: {
@@ -19,6 +26,8 @@ const I18N = {
       code: '</> Code',
       summary: '★ Summary',
     },
+    overviewBtn: '📖 Overview',
+    overviewCrumb: '🗺️ Full Map Synthesis',
     backTrunk: '⏎ Trunk',
     addNode: '+ Node',
     autoLayout: '✦ Layout',
@@ -44,7 +53,7 @@ const I18N = {
     branchKind: 'Node Kind',
     questionLabel: 'Question or Node Title',
     questionPlaceholder: 'e.g., How does leader lease prevent split-brain reads?',
-    forkHintMsg: 'Creates a branch card on the canvas and sends your question so the answer lands back on this node.',
+    forkHintMsg: 'Creates a branch card and asks AI to record both a 1-line takeaway and structured reader notes.',
     forkHintNoMsg: 'Global view mode: creates the branch card locally. Open Study Synapse in a chat side pane for 1-click Q&A.',
     cardOnly: 'Card Only',
     newSubsession: '↗ New Thread',
@@ -52,16 +61,24 @@ const I18N = {
     editNodeTitle: 'Edit Study Node',
     titleField: 'Title',
     statusField: 'Mastery',
-    summaryField: 'Key Summary',
-    takeawayField: 'One-Line Takeaway',
+    takeawayField: 'One-Line Core Conclusion (Takeaway)',
+    summaryField: 'Card Brief (2-3 lines on canvas)',
+    notesField: 'Reader Deep Notes (bullets, comparisons, details)',
     codeRefField: 'Workspace File Path (optional)',
     deleteNode: 'Delete',
     setTrunkBtn: 'Set Trunk',
     saveBtn: 'Save',
-    parentNav: 'Parent:',
-    childrenNav: 'Branches:',
-    emptySummary: 'No summary recorded yet. Ask a branch question or click Edit to add notes.',
-    shortcutHint: 'Keys: F Fit · T Trunk · +/- Zoom · R Reader · Esc Close',
+    takeawayHeading: 'Core Conclusion',
+    noTakeawayYet: 'No overarching takeaway distilled yet.',
+    cardBriefHeading: 'Overview',
+    deepNotesHeading: 'Detailed Study Notes',
+    rollupHeading: (done, total) => `🌿 Sub-Branch Conclusions (${done}/${total} settled)`,
+    synthesizeBtn: '✨ AI Synthesize Section',
+    prevTrunkLbl: '← Prev:',
+    nextTrunkLbl: 'Next →:',
+    pendingBranchHint: 'Pending:',
+    overviewProgress: (m, r, l, tot) => `🟩 ${m} Mastered · 🟨 ${r} Review · 🟦 ${l} Active / ${tot} total`,
+    shortcutHint: 'Keys: G Overview · R Reader · F Fit · T Trunk · +/- Zoom · Esc Close',
     toastPinned: (t) => `Pinned "${t}" to chat input context`,
     toastUnpinned: 'Cleared chat context pill',
     toastTrashed: 'Moved map to trash (click Restore in bookshelf to undo)',
@@ -85,6 +102,8 @@ const I18N = {
       code: '</> 代码防线',
       summary: '★ 收口串联',
     },
+    overviewBtn: '📖 总纲',
+    overviewCrumb: '🗺️ 全图总纲',
     backTrunk: '⏎ 回主干',
     addNode: '+ 节点',
     autoLayout: '✦ 排布',
@@ -110,7 +129,7 @@ const I18N = {
     branchKind: '分支类型',
     questionLabel: '你的问题 / 节点标题',
     questionPlaceholder: '例如：为什么旁支追问不会把主对话冲乱？',
-    forkHintMsg: '创建分支卡片并直接向 AI 提问，回答后结论会自动写回该卡片，不弄乱主干脉络。',
+    forkHintMsg: '创建分支卡片并向 AI 提问，回答后自动把「一句话结论 + 结构化详稿」沉淀回阅读栏。',
     forkHintNoMsg: '当前为全局视图，可创建卡片与排布；在聊天右侧栏打开时支持一键发送追问。',
     cardOnly: '仅建卡片',
     newSubsession: '↗ 新子会话深挖',
@@ -118,16 +137,24 @@ const I18N = {
     editNodeTitle: '编辑节点',
     titleField: '标题',
     statusField: '掌握状态',
-    summaryField: '核心要点摘要',
-    takeawayField: '一句话结论（Takeaway）',
+    takeawayField: '一句话核心结论（置顶并汇总进父节点总纲）',
+    summaryField: '画布简卡摘要（2~3 行表面定位）',
+    notesField: '阅读栏深度详稿（对比维度、机制要点、防线笔记）',
     codeRefField: '关联代码文件（可选）',
     deleteNode: '删除节点',
     setTrunkBtn: '设为主线锚点',
     saveBtn: '保存',
-    parentNav: '上级节点：',
-    childrenNav: '下级分支：',
-    emptySummary: '暂无详细摘要。可发起分支追问由 AI 自动沉淀，或点「编辑」手动补充。',
-    shortcutHint: '快捷键: F 适配全图 · T 回主干 · +/- 缩放 · R 阅读栏 · Esc 关闭',
+    takeawayHeading: '本节核心结论',
+    noTakeawayYet: '暂未提炼一句话总括结论（学完子分支可点下方「✨ AI 收口本节」自动汇总）。',
+    cardBriefHeading: '定位概述',
+    deepNotesHeading: '深度详稿拆解',
+    rollupHeading: (done, total) => `🌿 下属分支结论汇总（已收口 ${done} / 共 ${total} 项）`,
+    synthesizeBtn: '✨ AI 收口本节',
+    prevTrunkLbl: '← 上一章：',
+    nextTrunkLbl: '下一章 →：',
+    pendingBranchHint: '待推进：',
+    overviewProgress: (m, r, l, tot) => `🟩 ${m} 稳定 · 🟨 ${r} 待巩固 · 🟦 ${l} 进行中（共 ${tot} 节点）`,
+    shortcutHint: '快捷键: G 全图总纲 · R 阅读栏 · F 适配 · T 回主干 · +/- 缩放 · Esc 关闭',
     toastPinned: (t) => `已挂载「${t}」定位胶囊，直接在聊天框输入即可`,
     toastUnpinned: '已清除聊天输入框定位胶囊',
     toastTrashed: '地图已移入回收站（可在书架顶部一键恢复）',
@@ -175,6 +202,7 @@ const state = {
   selectedNodeId: null,
   pinnedNodeId: null,
   drawerOpen: false,
+  readerMode: 'node', // 'node' | 'overview'
   bookshelfOpen: false,
   confirmDeleteMapId: null,
   confirmDeleteTimer: null,
@@ -185,7 +213,7 @@ const state = {
 const t = () => I18N[state.lang] || I18N.en;
 
 const app = new App(
-  { name: 'Study Synapse', version: '1.0.1' },
+  { name: 'Study Synapse', version: '1.0.2' },
   {},
   { autoResize: false }
 );
@@ -198,11 +226,97 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function formatRichText(str) {
+function formatInlineMd(str) {
   return escapeHtml(str)
     .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\n/g, '<br/>');
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+}
+
+function formatStructuredBlock(raw) {
+  const lines = String(raw || '').split(/\r?\n/);
+  const out = [];
+  let inList = false;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+      continue;
+    }
+    if (/^#{1,4}\s+/.test(line)) {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+      out.push(`<div class="md-h">${formatInlineMd(line.replace(/^#{1,4}\s+/, ''))}</div>`);
+    } else if (/^([-*•]|\d+\.)\s+/.test(line)) {
+      if (!inList) {
+        out.push('<ul class="md-list">');
+        inList = true;
+      }
+      out.push(`<li>${formatInlineMd(line.replace(/^([-*•]|\d+\.)\s+/, ''))}</li>`);
+    } else {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+      out.push(`<p class="md-p">${formatInlineMd(line)}</p>`);
+    }
+  }
+  if (inList) out.push('</ul>');
+  return out.join('');
+}
+
+function isSpineNode(n) {
+  return n && (n.kind === 'trunk' || n.kind === 'summary');
+}
+
+// Collect subordinate non-spine branch descendants under a node in tree order
+function collectSubordinateBranches(nodes, rootId) {
+  const byParent = new Map();
+  for (const n of nodes) {
+    if (!n.parentId || isSpineNode(n)) continue;
+    if (!byParent.has(n.parentId)) byParent.set(n.parentId, []);
+    byParent.get(n.parentId).push(n);
+  }
+  for (const arr of byParent.values()) {
+    arr.sort((a, b) => a.y - b.y);
+  }
+  const result = [];
+  const walk = (pid, depth) => {
+    const kids = byParent.get(pid) || [];
+    for (const k of kids) {
+      result.push({ node: k, depth });
+      walk(k.id, depth + 1);
+    }
+  };
+  walk(rootId, 0);
+  return result;
+}
+
+// Build semantic breadcrumb stopping at owning trunk chapter (not walking up earlier sequential chapters)
+function buildSemanticBreadcrumb(nodes, targetNode) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const chain = [];
+  let cur = targetNode;
+  const seen = new Set();
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    chain.unshift(cur);
+    if (isSpineNode(cur)) break;
+    cur = cur.parentId ? byId.get(cur.parentId) : null;
+  }
+  return chain;
+}
+
+function getOrderedSpineChapters(nodes) {
+  const spine = nodes.filter(isSpineNode);
+  if (spine.length > 0) {
+    return [...spine].sort((a, b) => a.y - b.y);
+  }
+  return nodes.filter((n) => !n.parentId);
 }
 
 function showToast(msg, isError = false) {
@@ -275,7 +389,7 @@ async function attachNodeContextPill(node) {
   if (parent) ctxLines.push(`- Parent Node: [${parent.id}] "${parent.title}"`);
   if (trunk && trunk.id !== node.id) ctxLines.push(`- Active Trunk Anchor: [${trunk.id}] "${trunk.title}"`);
   if (node.summary) ctxLines.push(`- Current Summary: ${node.summary}`);
-  ctxLines.push(`Answer questions relative to this node, then record key takeaways via upsert_node + open_synapse.`);
+  ctxLines.push(`Answer questions relative to this node, then record takeaway + notes via upsert_node + open_synapse.`);
 
   try {
     await app.updateModelContext({
@@ -300,7 +414,7 @@ async function clearContextPill(silent = false) {
     try {
       await app.updateModelContext({ content: [] });
     } catch {
-      // Ignore if host surface lacks context support
+      // Ignore
     }
   }
   if (!silent) {
@@ -351,7 +465,8 @@ function centerOnNode(node) {
   const vpEl = document.getElementById('canvas-viewport');
   if (!vpEl) return;
   const rect = vpEl.getBoundingClientRect();
-  state.panX = Math.round(rect.width / 2 - (node.x + CARD_W / 2) * state.zoom);
+  const drawerOffset = state.drawerOpen && rect.width > 640 ? 180 : 0;
+  state.panX = Math.round((rect.width - drawerOffset) / 2 - (node.x + CARD_W / 2) * state.zoom);
   state.panY = Math.round(rect.height / 2 - (node.y + 80) * state.zoom);
   applyTransform();
   scheduleSaveViewport();
@@ -369,12 +484,13 @@ function fitAllNodes() {
     maxX = Math.max(maxX, n.x + CARD_W);
     maxY = Math.max(maxY, n.y + CARD_H_EST);
   }
+  const availW = state.drawerOpen && rect.width > 680 ? rect.width - 390 : rect.width;
   const contentW = Math.max(320, maxX - minX + 100);
-  const contentH = Math.max(240, maxY - minY + 100);
-  const scale = Math.min(1.05, Math.max(0.42, Math.min(rect.width / contentW, rect.height / contentH)));
+  const contentH = Math.max(240, maxY - minY + 110);
+  const scale = Math.min(1.05, Math.max(0.38, Math.min(availW / contentW, rect.height / contentH)));
   state.zoom = Number(scale.toFixed(2));
-  state.panX = Math.round((rect.width - (maxX - minX) * state.zoom) / 2 - minX * state.zoom);
-  state.panY = Math.round((rect.height - (maxY - minY) * state.zoom) / 2 - minY * state.zoom);
+  state.panX = Math.round((availW - (maxX - minX) * state.zoom) / 2 - minX * state.zoom);
+  state.panY = Math.round((rect.height - (maxY - minY) * state.zoom) / 2 - minY * state.zoom + 14);
   applyTransform();
   scheduleSaveViewport();
 }
@@ -404,7 +520,7 @@ function renderEdges() {
     const pH = parentEl ? parentEl.offsetHeight : CARD_H_EST;
     const cH = childEl ? childEl.offsetHeight : CARD_H_EST;
 
-    const isSpine = (child.kind === 'trunk' || child.kind === 'summary') && Math.abs(child.x - parent.x) < 120;
+    const isSpine = isSpineNode(child) && Math.abs(child.x - parent.x) < 120;
     let d = '';
     if (isSpine) {
       const x1 = parent.x + CARD_W / 2;
@@ -435,6 +551,11 @@ function renderEdges() {
 
 function renderTopbar() {
   const L = t();
+  const ovBtn = document.getElementById('btn-overview');
+  if (ovBtn) {
+    ovBtn.textContent = L.overviewBtn;
+    ovBtn.classList.toggle('active-tab', state.drawerOpen && state.readerMode === 'overview');
+  }
   document.getElementById('btn-back-trunk').textContent = L.backTrunk;
   document.getElementById('btn-add-trunk').textContent = L.addNode;
   document.getElementById('btn-auto-layout').textContent = L.autoLayout;
@@ -703,7 +824,11 @@ function cycleNodeStatus(node) {
 function selectNode(node, openDrawer = true) {
   if (!node) return;
   state.selectedNodeId = node.id;
-  if (openDrawer) state.drawerOpen = true;
+  if (openDrawer) {
+    state.drawerOpen = true;
+    state.readerMode = 'node';
+  }
+  renderTopbar();
   updateSelectionDom();
   renderReadingDrawer();
   callTool('app_focus_node', {
@@ -713,23 +838,155 @@ function selectNode(node, openDrawer = true) {
   });
 }
 
+function openGlobalOverview() {
+  state.drawerOpen = true;
+  state.readerMode = 'overview';
+  renderTopbar();
+  renderReadingDrawer();
+}
+
+function renderRollupItemsHtml(branchEntries, L) {
+  return branchEntries
+    .map(({ node: b, depth }) => {
+      const icon = STATUS_ICON[b.status] || '⬜';
+      const indentPx = depth * 14;
+      const bodyHtml = b.takeaway
+        ? `<div class="rollup-takeaway">💡 ${formatInlineMd(b.takeaway)}</div>`
+        : b.summary
+        ? `<div class="rollup-pending">${escapeHtml(L.pendingBranchHint)} ${escapeHtml(b.summary)}</div>`
+        : '';
+      return `
+        <div class="rollup-item" style="margin-left:${indentPx}px" data-jump="${escapeHtml(b.id)}">
+          <div class="rollup-item-head">
+            <span class="rollup-st">${icon}</span>
+            <span class="rollup-title">${escapeHtml(b.title)}</span>
+          </div>
+          ${bodyHtml}
+        </div>
+      `;
+    })
+    .join('');
+}
+
 function renderReadingDrawer() {
   const drawer = document.getElementById('reading-drawer');
-  if (!drawer) return;
-  const node = state.activeMap?.nodes?.find((n) => n.id === state.selectedNodeId);
-  if (!state.drawerOpen || !node) {
+  if (!drawer || !state.activeMap) return;
+  if (!state.drawerOpen) {
     drawer.style.display = 'none';
     drawer.innerHTML = '';
     return;
   }
 
   const L = t();
+  const allNodes = state.activeMap.nodes || [];
+  const canMessage = Boolean(state.hostCaps?.message);
+
+  // Mode 1: Global Map Synthesis Overview
+  if (state.readerMode === 'overview') {
+    const mastered = allNodes.filter((n) => n.status === 'mastered').length;
+    const review = allNodes.filter((n) => n.status === 'review').length;
+    const learning = allNodes.filter((n) => n.status === 'learning').length;
+    const pct = allNodes.length > 0 ? Math.round(((mastered + review * 0.6) / allNodes.length) * 100) : 0;
+    const chapters = getOrderedSpineChapters(allNodes);
+
+    const chaptersHtml = chapters
+      .map((ch) => {
+        const stIcon = STATUS_ICON[ch.status] || '⬜';
+        const subBranches = collectSubordinateBranches(allNodes, ch.id);
+        return `
+          <div class="ov-chapter">
+            <div class="ov-ch-head" data-jump="${escapeHtml(ch.id)}">
+              <span class="ov-ch-title">${stIcon} ${escapeHtml(ch.title)}</span>
+              <span class="ov-jump-hint">→</span>
+            </div>
+            ${
+              ch.takeaway
+                ? `<div class="ov-ch-takeaway">💡 ${formatInlineMd(ch.takeaway)}</div>`
+                : ch.summary
+                ? `<div class="ov-ch-summary">${escapeHtml(ch.summary)}</div>`
+                : ''
+            }
+            ${subBranches.length > 0 ? `<div class="ov-branches">${renderRollupItemsHtml(subBranches, L)}</div>` : ''}
+          </div>
+        `;
+      })
+      .join('');
+
+    drawer.style.display = 'flex';
+    drawer.innerHTML = `
+      <div class="drawer-head">
+        <span class="drawer-mode-title">${escapeHtml(L.overviewCrumb)}</span>
+        <button class="icon-btn" id="dr-close-btn" title="Esc / R">✕</button>
+      </div>
+      <div class="drawer-body">
+        <div class="ov-map-title">${escapeHtml(state.activeMap.title)}</div>
+        <div class="ov-stats">${escapeHtml(L.overviewProgress(mastered, review, learning, allNodes.length))}</div>
+        <div class="ov-bar"><div class="ov-bar-fill" style="width:${pct}%"></div></div>
+        <div class="ov-list">${chaptersHtml}</div>
+      </div>
+    `;
+
+    drawer.querySelector('#dr-close-btn').onclick = () => {
+      state.drawerOpen = false;
+      renderTopbar();
+      renderReadingDrawer();
+    };
+    drawer.querySelectorAll('[data-jump]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = allNodes.find((n) => n.id === el.getAttribute('data-jump'));
+        if (target) {
+          centerOnNode(target);
+          selectNode(target, true);
+        }
+      });
+    });
+    return;
+  }
+
+  // Mode 2: Selected Node Detail + Subtree Takeaways Rollup
+  const node = allNodes.find((n) => n.id === state.selectedNodeId);
+  if (!node) {
+    drawer.style.display = 'none';
+    return;
+  }
+
   const kdCls = KIND_CLS[node.kind] || 'kd-branch';
   const kdLabel = L.kind[node.kind] || L.kind.branch;
   const stLabel = L.status[node.status] || L.status.todo;
   const isPinned = state.pinnedNodeId === node.id;
-  const parent = state.activeMap.nodes.find((n) => n.id === node.parentId);
-  const children = state.activeMap.nodes.filter((n) => n.parentId === node.id);
+
+  const crumbs = buildSemanticBreadcrumb(allNodes, node);
+  const crumbsHtml = [
+    `<button class="crumb-link" id="dr-go-overview">${escapeHtml(L.overviewCrumb)}</button>`,
+    ...crumbs.map((c, idx) => {
+      const shortC = c.title.length > 16 && idx < crumbs.length - 1 ? `${c.title.slice(0, 15)}…` : c.title;
+      return idx === crumbs.length - 1
+        ? `<span class="crumb-cur">${escapeHtml(shortC)}</span>`
+        : `<button class="crumb-link" data-jump="${escapeHtml(c.id)}">${escapeHtml(shortC)}</button>`;
+    }),
+  ].join('<span class="crumb-sep">›</span>');
+
+  // Sequential chapter prev/next navigation if current node is on the spine
+  let spineNavHtml = '';
+  if (isSpineNode(node)) {
+    const chapters = getOrderedSpineChapters(allNodes);
+    const idx = chapters.findIndex((c) => c.id === node.id);
+    const prevCh = idx > 0 ? chapters[idx - 1] : null;
+    const nextCh = idx >= 0 && idx < chapters.length - 1 ? chapters[idx + 1] : null;
+    if (prevCh || nextCh) {
+      spineNavHtml = `
+        <div class="spine-seq-nav">
+          ${prevCh ? `<button class="chip-btn" data-jump="${escapeHtml(prevCh.id)}">${escapeHtml(L.prevTrunkLbl)} ${escapeHtml(prevCh.title)}</button>` : '<span></span>'}
+          ${nextCh ? `<button class="chip-btn" data-jump="${escapeHtml(nextCh.id)}">${escapeHtml(L.nextTrunkLbl)} ${escapeHtml(nextCh.title)}</button>` : '<span></span>'}
+        </div>
+      `;
+    }
+  }
+
+  // Collect all subordinate branch conclusions under this node
+  const subBranches = collectSubordinateBranches(allNodes, node.id);
+  const settledCount = subBranches.filter(({ node: b }) => Boolean(b.takeaway) || b.status === 'mastered' || b.status === 'review').length;
 
   drawer.style.display = 'flex';
   drawer.innerHTML = `
@@ -740,27 +997,50 @@ function renderReadingDrawer() {
       </div>
       <button class="icon-btn" id="dr-close-btn" title="Esc / R">✕</button>
     </div>
+    <div class="crumb-bar">${crumbsHtml}</div>
     <div class="drawer-body">
       <div class="drawer-title">${escapeHtml(node.title)}</div>
-      ${node.question ? `<div class="drawer-question">❓ ${formatRichText(node.question)}</div>` : ''}
-      <div class="drawer-summary">${node.summary ? formatRichText(node.summary) : `<span class="muted">${escapeHtml(L.emptySummary)}</span>`}</div>
-      ${node.takeaway ? `<div class="drawer-takeaway">💡 ${formatRichText(node.takeaway)}</div>` : ''}
-      ${node.codeRef ? `<div class="card-coderef" id="dr-code-btn">📄 ${escapeHtml(node.codeRef)}</div>` : ''}
+      ${spineNavHtml}
+
+      <div class="takeaway-banner ${node.takeaway ? '' : 'empty'}">
+        <div class="sec-kicker">💡 ${escapeHtml(L.takeawayHeading)}</div>
+        <div class="takeaway-text">${node.takeaway ? formatInlineMd(node.takeaway) : escapeHtml(L.noTakeawayYet)}</div>
+      </div>
+
+      ${node.question ? `<div class="drawer-question">❓ ${formatInlineMd(node.question)}</div>` : ''}
+
       ${
-        parent || children.length > 0
-          ? `<div class="drawer-nav">
-              ${
-                parent
-                  ? `<div class="nav-row"><span class="nav-lbl">${escapeHtml(L.parentNav)}</span><button class="chip-btn" data-jump="${escapeHtml(parent.id)}">${escapeHtml(parent.title)}</button></div>`
-                  : ''
-              }
-              ${
-                children.length > 0
-                  ? `<div class="nav-row"><span class="nav-lbl">${escapeHtml(L.childrenNav)}</span>${children
-                      .map((c) => `<button class="chip-btn" data-jump="${escapeHtml(c.id)}">${escapeHtml(c.title)}</button>`)
-                      .join('')}</div>`
-                  : ''
-              }
+        node.summary
+          ? `<div class="drawer-sec">
+              <div class="sec-label">📌 ${escapeHtml(L.cardBriefHeading)}</div>
+              <div class="drawer-summary">${formatStructuredBlock(node.summary)}</div>
+            </div>`
+          : ''
+      }
+
+      ${
+        node.notes
+          ? `<div class="drawer-sec">
+              <div class="sec-label">📖 ${escapeHtml(L.deepNotesHeading)}</div>
+              <div class="drawer-notes">${formatStructuredBlock(node.notes)}</div>
+            </div>`
+          : ''
+      }
+
+      ${node.codeRef ? `<div class="card-coderef" id="dr-code-btn">📄 ${escapeHtml(node.codeRef)}</div>` : ''}
+
+      ${
+        subBranches.length > 0
+          ? `<div class="rollup-box">
+              <div class="rollup-head">
+                <span>${escapeHtml(L.rollupHeading(settledCount, subBranches.length))}</span>
+                ${
+                  canMessage
+                    ? `<button class="btn sm" id="dr-synth-btn">${escapeHtml(L.synthesizeBtn)}</button>`
+                    : ''
+                }
+              </div>
+              <div class="rollup-list">${renderRollupItemsHtml(subBranches, L)}</div>
             </div>`
           : ''
       }
@@ -775,8 +1055,10 @@ function renderReadingDrawer() {
 
   drawer.querySelector('#dr-close-btn').onclick = () => {
     state.drawerOpen = false;
+    renderTopbar();
     renderReadingDrawer();
   };
+  drawer.querySelector('#dr-go-overview').onclick = () => openGlobalOverview();
   drawer.querySelector('#dr-status-btn').onclick = () => cycleNodeStatus(node);
   drawer.querySelector('#dr-code-btn')?.addEventListener('click', () => openCodeFileInPane(node.codeRef));
   drawer.querySelector('#dr-fork-btn').onclick = () => openModal({ type: 'fork', parentNode: node });
@@ -786,14 +1068,29 @@ function renderReadingDrawer() {
     const res = await callTool('app_focus_node', { mapId: state.activeMap.id, nodeId: node.id, markAsTrunk: true });
     if (res?.structuredContent) applyPayload(res.structuredContent, true);
   };
-  drawer.querySelectorAll('[data-jump]').forEach((btn) => {
-    btn.onclick = () => {
-      const target = state.activeMap.nodes.find((n) => n.id === btn.getAttribute('data-jump'));
+  drawer.querySelector('#dr-synth-btn')?.addEventListener('click', async () => {
+    const branchDigest = subBranches
+      .map(({ node: b }) => `- [${b.status}] ${b.title}: ${b.takeaway || b.summary || ''}`)
+      .join('\n');
+    const prompt = [
+      `[Study Synapse Section Synthesis]`,
+      `- Map: "${state.activeMap.title}" (mapId: ${state.activeMap.id})`,
+      `- Section Node: [${node.id}] "${node.title}"`,
+      `- Sub-branch takeaways/notes so far:\n${branchDigest}`,
+      ``,
+      `Please synthesize an overarching conclusion for "${node.title}" across its sub-branches, and call study-synapse_synapse upsert_node (mapId="${state.activeMap.id}", nodeId="${node.id}") to update its takeaway (1 crisp overarching sentence) and notes (structured comparison/synthesis bullets), followed by open_synapse.`,
+    ].join('\n');
+    await app.sendMessage({ role: 'user', content: [{ type: 'text', text: prompt }] });
+  });
+  drawer.querySelectorAll('[data-jump]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const target = allNodes.find((n) => n.id === el.getAttribute('data-jump'));
       if (target) {
         centerOnNode(target);
         selectNode(target, true);
       }
-    };
+    });
   });
 }
 
@@ -952,7 +1249,7 @@ function renderModal() {
           `- New Branch Node ID: ${created.savedNodeId}`,
           `- Question: ${created.rawText}`,
           ``,
-          `Please answer concisely, then call study-synapse_synapse upsert_node (update nodeId="${created.savedNodeId}" with summary, takeaway, and status="review" or "mastered") followed by open_synapse, and remind me I can return to trunk node "${trunk.title}".`,
+          `Please answer concisely, then call study-synapse_synapse upsert_node (update nodeId="${created.savedNodeId}" with takeaway [1-sentence conclusion], summary [2-line card brief], notes [structured bulleted deep-dive notes for reader], and status="review" or "mastered") followed by open_synapse, and remind me I can return to "${trunk.title}".`,
         ].join('\n');
 
         await app.sendMessage({ role: 'user', content: [{ type: 'text', text: prompt }] });
@@ -967,7 +1264,7 @@ function renderModal() {
           `Map: "${state.activeMap.title}" (mapId: ${state.activeMap.id}) | Parent: "${p.title}"`,
           p.summary ? `Background: ${p.summary}` : '',
           `Question: ${created.rawText}`,
-          `After explaining, call study-synapse_synapse upsert_node to update mapId="${state.activeMap.id}", nodeId="${created.savedNodeId}" with summary and takeaway.`,
+          `After explaining, call study-synapse_synapse upsert_node to update mapId="${state.activeMap.id}", nodeId="${created.savedNodeId}" with takeaway, summary, and structured notes.`,
         ]
           .filter(Boolean)
           .join('\n');
@@ -1021,10 +1318,12 @@ function renderModal() {
             </select>
           </div>
         </div>
-        <label class="field-label">${escapeHtml(L.summaryField)}</label>
-        <textarea id="ed-summary" class="text-area" rows="4">${escapeHtml(n.summary)}</textarea>
         <label class="field-label">${escapeHtml(L.takeawayField)}</label>
         <input id="ed-takeaway" class="text-input" value="${escapeHtml(n.takeaway)}" />
+        <label class="field-label">${escapeHtml(L.summaryField)}</label>
+        <textarea id="ed-summary" class="text-area" rows="2">${escapeHtml(n.summary)}</textarea>
+        <label class="field-label">${escapeHtml(L.notesField)}</label>
+        <textarea id="ed-notes" class="text-area" rows="4">${escapeHtml(n.notes || '')}</textarea>
         <label class="field-label">${escapeHtml(L.codeRefField)}</label>
         <input id="ed-coderef" class="text-input" value="${escapeHtml(n.codeRef)}" />
         <div class="modal-foot between">
@@ -1055,8 +1354,9 @@ function renderModal() {
         title: overlay.querySelector('#ed-title').value.trim(),
         kind: overlay.querySelector('#ed-kind').value,
         status: overlay.querySelector('#ed-status').value,
-        summary: overlay.querySelector('#ed-summary').value.trim(),
         takeaway: overlay.querySelector('#ed-takeaway').value.trim(),
+        summary: overlay.querySelector('#ed-summary').value.trim(),
+        notes: overlay.querySelector('#ed-notes').value.trim(),
         codeRef: overlay.querySelector('#ed-coderef').value.trim(),
       };
       closeModal();
@@ -1081,7 +1381,7 @@ function goBackToTrunk() {
     state.activeMap.nodes[0];
   if (trunk) {
     centerOnNode(trunk);
-    selectNode(trunk, false);
+    selectNode(trunk, true);
     showToast(t().toastBackTrunk(trunk.title));
   }
 }
@@ -1150,6 +1450,16 @@ function setupViewportInteractions() {
     renderTopbar();
   });
 
+  document.getElementById('btn-overview')?.addEventListener('click', () => {
+    if (state.drawerOpen && state.readerMode === 'overview') {
+      state.drawerOpen = false;
+      renderTopbar();
+      renderReadingDrawer();
+    } else {
+      openGlobalOverview();
+    }
+  });
+
   document.getElementById('btn-clear-pill')?.addEventListener('click', () => {
     clearContextPill(false);
   });
@@ -1164,7 +1474,7 @@ function setupViewportInteractions() {
 
   document.getElementById('btn-add-trunk')?.addEventListener('click', () => {
     if (!state.activeMap) return;
-    const spine = state.activeMap.nodes.filter((n) => n.kind === 'trunk' || n.kind === 'summary');
+    const spine = state.activeMap.nodes.filter((n) => isSpineNode(n));
     const lastTrunk = spine[spine.length - 1] || state.activeMap.nodes[0];
     openModal({ type: 'fork', parentNode: lastTrunk });
   });
@@ -1206,7 +1516,6 @@ function setupViewportInteractions() {
   });
   document.getElementById('zoom-fit')?.addEventListener('click', fitAllNodes);
 
-  // Keyboard shortcuts (F/0 = fit, T/H = back to trunk, +/- = zoom, R = toggle reader, Esc = close)
   window.addEventListener('keydown', (e) => {
     const tag = e.target?.tagName;
     const inEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
@@ -1219,6 +1528,7 @@ function setupViewportInteractions() {
         renderTopbar();
       } else if (state.drawerOpen) {
         state.drawerOpen = false;
+        renderTopbar();
         renderReadingDrawer();
       }
       return;
@@ -1232,6 +1542,9 @@ function setupViewportInteractions() {
     } else if (k === 't' || k === 'h') {
       e.preventDefault();
       goBackToTrunk();
+    } else if (k === 'g') {
+      e.preventDefault();
+      openGlobalOverview();
     } else if (e.key === '+' || e.key === '=') {
       e.preventDefault();
       state.zoom = Math.min(1.75, Number((state.zoom + 0.12).toFixed(2)));
@@ -1245,6 +1558,7 @@ function setupViewportInteractions() {
     } else if (k === 'r') {
       e.preventDefault();
       state.drawerOpen = !state.drawerOpen;
+      renderTopbar();
       renderReadingDrawer();
     }
   });

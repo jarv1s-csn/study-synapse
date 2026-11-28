@@ -33,6 +33,8 @@ compatibility: Requires Node.js >= 20
 
 ## Node Authoring Guidelines
 
-- Keep `title` concise (under 40 characters) so cards remain scannable on the spatial canvas.
-- Keep `summary` focused on core mechanisms or trade-offs (2–4 lines), and `takeaway` to a single memorable sentence.
+- **Layer brief cards vs. deep reader notes**:
+  - Keep `title` under 40 characters and `summary` to 2–3 concise lines for scannable canvas cards.
+  - Put the crispest one-sentence synthesis in `takeaway` (pinned at the top of the reader and automatically rolled up into parent & global synthesis outlines).
+  - Write structured deep-dive bullets (mechanisms, comparisons, trade-offs, edge cases) into `notes` so opening a card in the Synthesis Reader provides rich review material beyond the brief card face. When finishing sub-branches under a parent node, update the parent node's `takeaway`/`notes` with an overarching synthesis.
 - Match the language used by the user in the conversation.

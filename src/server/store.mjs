@@ -284,6 +284,7 @@ export class SynapseStore {
         status,
         question: String(item.question || ''),
         summary: String(item.summary || ''),
+        notes: String(item.notes || ''),
         takeaway: String(item.takeaway || ''),
         codeRef: String(item.codeRef || ''),
         branchConversationId: String(item.branchConversationId || ''),
@@ -429,6 +430,7 @@ export class SynapseStore {
       if (payload.parentId !== undefined && payload.parentId !== node.id) node.parentId = payload.parentId || null;
       if (payload.question !== undefined) node.question = String(payload.question);
       if (payload.summary !== undefined) node.summary = String(payload.summary);
+      if (payload.notes !== undefined) node.notes = String(payload.notes);
       if (payload.takeaway !== undefined) node.takeaway = String(payload.takeaway);
       if (payload.codeRef !== undefined) node.codeRef = String(payload.codeRef);
       if (payload.branchConversationId !== undefined) node.branchConversationId = String(payload.branchConversationId);
@@ -459,6 +461,7 @@ export class SynapseStore {
         status,
         question: String(payload.question || ''),
         summary: String(payload.summary || ''),
+        notes: String(payload.notes || ''),
         takeaway: String(payload.takeaway || ''),
         codeRef: String(payload.codeRef || ''),
         branchConversationId: String(payload.branchConversationId || ''),
@@ -669,9 +672,10 @@ export class SynapseStore {
         `**Type**: ${KIND_LABELS[n.kind] || n.kind} | **Status**: ${STATUS_LABELS[n.status] || n.status}`,
       ];
       if (n.question) mdLines.push(`\n> **Q**: ${n.question}`);
-      if (n.summary) mdLines.push(`\n${n.summary}`);
-      if (n.codeRef) mdLines.push(`\n\`Code: ${n.codeRef}\``);
       if (n.takeaway) mdLines.push(`\n**Takeaway**: ${n.takeaway}`);
+      if (n.summary) mdLines.push(`\n${n.summary}`);
+      if (n.notes) mdLines.push(`\n---\n${n.notes}`);
+      if (n.codeRef) mdLines.push(`\n\`Code: ${n.codeRef}\``);
 
       const text = mdLines.join('\n');
       const estimatedHeight = Math.min(320, Math.max(175, 110 + Math.ceil(text.length / 28) * 22));

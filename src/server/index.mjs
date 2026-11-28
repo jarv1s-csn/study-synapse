@@ -66,7 +66,7 @@ const store = new SynapseStore(resolveDataDir());
 
 const server = new McpServer({
   name: 'study-synapse',
-  version: '1.0.1',
+  version: '1.0.2',
 });
 
 registerAppResource(
@@ -161,6 +161,7 @@ server.registerTool(
             status: z.enum(NODE_STATUSES).optional().default('todo'),
             question: z.string().optional(),
             summary: z.string().optional(),
+            notes: z.string().optional(),
             takeaway: z.string().optional(),
             codeRef: z.string().optional(),
           })
@@ -196,8 +197,9 @@ server.registerTool(
       kind: z.enum(NODE_KINDS).optional().describe('Node kind: trunk | branch | question | code | summary'),
       status: z.enum(NODE_STATUSES).optional().describe('Mastery status: todo | learning | review | mastered'),
       question: z.string().optional().describe('Optional question that triggered this branch'),
-      summary: z.string().optional().describe('2-4 line summary of key concepts or guardrails'),
-      takeaway: z.string().optional().describe('One-line memorable takeaway'),
+      summary: z.string().optional().describe('2-3 line concise card overview shown on the canvas'),
+      notes: z.string().optional().describe('Structured detailed study notes (bullet points, trade-offs, comparisons) shown in the right-side synthesis reader'),
+      takeaway: z.string().optional().describe('One-line memorable core conclusion shown at the top of the reader and in parent rollups'),
       codeRef: z.string().optional().describe('Optional workspace file path reference'),
       setActive: z.boolean().optional().describe('Set as active focused node (default true)'),
       setTrunk: z.boolean().optional().describe('Mark as current main trunk anchor'),
@@ -304,6 +306,7 @@ registerAppTool(
       status: z.enum(NODE_STATUSES).optional(),
       question: z.string().optional(),
       summary: z.string().optional(),
+      notes: z.string().optional(),
       takeaway: z.string().optional(),
       codeRef: z.string().optional(),
       branchConversationId: z.string().optional(),
