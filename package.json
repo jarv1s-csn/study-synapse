@@ -1,6 +1,6 @@
 {
   "name": "study-synapse",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Visual non-linear study map and branching canvas plugin for Google Antigravity.",
   "license": "MIT",
   "type": "module",

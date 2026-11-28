@@ -27,9 +27,13 @@ const I18N = {
     trunkFlag: 'Trunk Anchor',
     forkBtn: '+ Fork',
     pinBtn: '🎯 Pin',
+    pinnedBtn: '🎯 Pinned',
+    clearPillBtn: (t) => `🎯 ${t} ✕`,
     editBtn: '✎ Edit',
     bookshelfTitle: 'Study Maps',
     newMapBtn: '+ New Map',
+    restoreTrashBtn: (n) => `↶ Restore (${n})`,
+    confirmDelBtn: 'Confirm?',
     nodesUnit: 'nodes',
     newMapModalTitle: 'Create Study Map',
     topicLabel: 'Topic Title',
@@ -52,9 +56,16 @@ const I18N = {
     takeawayField: 'One-Line Takeaway',
     codeRefField: 'Workspace File Path (optional)',
     deleteNode: 'Delete',
-    setTrunkBtn: 'Set as Trunk',
+    setTrunkBtn: 'Set Trunk',
     saveBtn: 'Save',
+    parentNav: 'Parent:',
+    childrenNav: 'Branches:',
+    emptySummary: 'No summary recorded yet. Ask a branch question or click Edit to add notes.',
+    shortcutHint: 'Keys: F Fit · T Trunk · +/- Zoom · R Reader · Esc Close',
     toastPinned: (t) => `Pinned "${t}" to chat input context`,
+    toastUnpinned: 'Cleared chat context pill',
+    toastTrashed: 'Moved map to trash (click Restore in bookshelf to undo)',
+    toastRestored: 'Restored map from trash',
     toastBackTrunk: (t) => `Centered on trunk "${t}"`,
     toastLayout: 'Tree layout organized',
     toastSynced: 'Synced latest map state',
@@ -82,13 +93,17 @@ const I18N = {
     trunkFlag: '主线锚点',
     forkBtn: '+ 分支追问',
     pinBtn: '🎯 定点',
+    pinnedBtn: '🎯 已定点',
+    clearPillBtn: (t) => `🎯 ${t} ✕`,
     editBtn: '✎ 编辑',
     bookshelfTitle: '学习地图书架',
     newMapBtn: '+ 新建课题',
+    restoreTrashBtn: (n) => `↶ 恢复 (${n})`,
+    confirmDelBtn: '确认删?',
     nodesUnit: '节点',
     newMapModalTitle: '新建学习分支地图',
     topicLabel: '课题名称',
-    topicPlaceholder: '例如：Raft 共识与脑裂防线',
+    topicPlaceholder: '例如：Day 4 · M1/C05 Agent 状态编排',
     cancel: '取消',
     create: '创建地图',
     forkFrom: (t) => `↳ 从「${t}」拉出分支`,
@@ -109,7 +124,14 @@ const I18N = {
     deleteNode: '删除节点',
     setTrunkBtn: '设为主线锚点',
     saveBtn: '保存',
+    parentNav: '上级节点：',
+    childrenNav: '下级分支：',
+    emptySummary: '暂无详细摘要。可发起分支追问由 AI 自动沉淀，或点「编辑」手动补充。',
+    shortcutHint: '快捷键: F 适配全图 · T 回主干 · +/- 缩放 · R 阅读栏 · Esc 关闭',
     toastPinned: (t) => `已挂载「${t}」定位胶囊，直接在聊天框输入即可`,
+    toastUnpinned: '已清除聊天输入框定位胶囊',
+    toastTrashed: '地图已移入回收站（可在书架顶部一键恢复）',
+    toastRestored: '已从回收站恢复地图',
     toastBackTrunk: (t) => `已回到主干「${t}」`,
     toastLayout: '已自动整理树形排布',
     toastSynced: '已同步最新节点',
@@ -146,11 +168,16 @@ const state = {
   hostCaps: {},
   activeMap: null,
   mapsList: [],
+  trashCount: 0,
   panX: 40,
   panY: 36,
   zoom: 0.92,
   selectedNodeId: null,
+  pinnedNodeId: null,
+  drawerOpen: false,
   bookshelfOpen: false,
+  confirmDeleteMapId: null,
+  confirmDeleteTimer: null,
   modal: null,
   toastTimer: null,
 };
@@ -158,10 +185,25 @@ const state = {
 const t = () => I18N[state.lang] || I18N.en;
 
 const app = new App(
-  { name: 'Study Synapse', version: '1.0.0' },
+  { name: 'Study Synapse', version: '1.0.1' },
   {},
   { autoResize: false }
 );
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatRichText(str) {
+  return escapeHtml(str)
+    .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br/>');
+}
 
 function showToast(msg, isError = false) {
   const el = document.getElementById('toast');
@@ -181,14 +223,23 @@ function applyPayload(payload, preserveViewport = false) {
   if (Array.isArray(payload.mapsList)) {
     state.mapsList = payload.mapsList;
   }
+  if (typeof payload.trashCount === 'number') {
+    state.trashCount = payload.trashCount;
+  }
   if (!preserveViewport || prevMapId !== state.activeMap.id) {
     const vp = state.activeMap.viewport || { panX: 40, panY: 36, zoom: 0.92 };
     state.panX = typeof vp.panX === 'number' ? vp.panX : 40;
     state.panY = typeof vp.panY === 'number' ? vp.panY : 36;
     state.zoom = typeof vp.zoom === 'number' ? vp.zoom : 0.92;
+    if (prevMapId && prevMapId !== state.activeMap.id && state.pinnedNodeId) {
+      clearContextPill(true);
+    }
   }
   if (!state.selectedNodeId || !state.activeMap.nodes.some((n) => n.id === state.selectedNodeId)) {
     state.selectedNodeId = state.activeMap.activeNodeId || state.activeMap.trunkNodeId || state.activeMap.nodes[0]?.id || null;
+  }
+  if (state.pinnedNodeId && !state.activeMap.nodes.some((n) => n.id === state.pinnedNodeId)) {
+    state.pinnedNodeId = null;
   }
   renderAll();
 }
@@ -209,8 +260,11 @@ async function callTool(name, args = {}) {
 }
 
 async function attachNodeContextPill(node) {
-  if (!state.connected || !node || !state.activeMap) return;
-  if (!state.hostCaps?.updateModelContext) return;
+  if (!state.connected || !node || !state.activeMap) return false;
+  if (!state.hostCaps?.updateModelContext) {
+    showToast(t().forkHintNoMsg, true);
+    return false;
+  }
   const trunk = state.activeMap.nodes.find((n) => n.id === state.activeMap.trunkNodeId);
   const parent = state.activeMap.nodes.find((n) => n.id === node.parentId);
   const ctxLines = [
@@ -227,8 +281,40 @@ async function attachNodeContextPill(node) {
     await app.updateModelContext({
       content: [{ type: 'text', text: ctxLines.join('\n') }],
     });
+    state.pinnedNodeId = node.id;
+    renderTopbar();
+    updateSelectionDom();
+    renderReadingDrawer();
+    return true;
   } catch {
-    // Surface without context pill support
+    return false;
+  }
+}
+
+async function clearContextPill(silent = false) {
+  state.pinnedNodeId = null;
+  renderTopbar();
+  updateSelectionDom();
+  renderReadingDrawer();
+  if (state.connected && state.hostCaps?.updateModelContext) {
+    try {
+      await app.updateModelContext({ content: [] });
+    } catch {
+      // Ignore if host surface lacks context support
+    }
+  }
+  if (!silent) {
+    showToast(t().toastUnpinned);
+  }
+}
+
+async function togglePinContext(node) {
+  if (!node) return;
+  if (state.pinnedNodeId === node.id) {
+    await clearContextPill(false);
+  } else {
+    const ok = await attachNodeContextPill(node);
+    if (ok) showToast(t().toastPinned(node.title));
   }
 }
 
@@ -347,14 +433,6 @@ function renderEdges() {
   }
 }
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function renderTopbar() {
   const L = t();
   document.getElementById('btn-back-trunk').textContent = L.backTrunk;
@@ -362,6 +440,20 @@ function renderTopbar() {
   document.getElementById('btn-auto-layout').textContent = L.autoLayout;
   document.getElementById('btn-export').textContent = L.exportBtn;
   document.getElementById('btn-lang').textContent = L.langBtn;
+  const kbHint = document.getElementById('kb-hint');
+  if (kbHint) kbHint.title = L.shortcutHint;
+
+  const clearPillBtn = document.getElementById('btn-clear-pill');
+  if (clearPillBtn) {
+    const pinnedNode = state.activeMap?.nodes?.find((n) => n.id === state.pinnedNodeId);
+    if (pinnedNode) {
+      const shortT = pinnedNode.title.length > 12 ? `${pinnedNode.title.slice(0, 11)}…` : pinnedNode.title;
+      clearPillBtn.textContent = L.clearPillBtn(shortT);
+      clearPillBtn.style.display = 'inline-flex';
+    } else {
+      clearPillBtn.style.display = 'none';
+    }
+  }
 
   const titleBtn = document.getElementById('map-title-btn');
   const statsEl = document.getElementById('map-stats');
@@ -381,8 +473,9 @@ function renderTopbar() {
     shelf.style.display = state.bookshelfOpen ? 'block' : 'none';
     if (state.bookshelfOpen) {
       const itemsHtml = state.mapsList
-        .map(
-          (m) => `
+        .map((m) => {
+          const isConfirming = state.confirmDeleteMapId === m.id;
+          return `
         <div class="shelf-item ${m.id === state.activeMap.id ? 'active' : ''}" data-map-id="${escapeHtml(m.id)}">
           <div class="shelf-main">
             <div class="shelf-title">${escapeHtml(m.title)}</div>
@@ -390,17 +483,26 @@ function renderTopbar() {
           </div>
           ${
             state.mapsList.length > 1
-              ? `<button class="icon-btn danger shelf-del" data-del-map="${escapeHtml(m.id)}">✕</button>`
+              ? `<button class="${isConfirming ? 'btn sm danger confirm-del' : 'icon-btn danger'} shelf-del" data-del-map="${escapeHtml(m.id)}">${
+                  isConfirming ? escapeHtml(L.confirmDelBtn) : '✕'
+                }</button>`
               : ''
           }
         </div>
-      `
-        )
+      `;
+        })
         .join('');
       shelf.innerHTML = `
         <div class="shelf-header">
           <span>${escapeHtml(L.bookshelfTitle)}</span>
-          <button class="btn sm primary" id="shelf-new-btn">${escapeHtml(L.newMapBtn)}</button>
+          <div class="shelf-head-actions">
+            ${
+              state.trashCount > 0
+                ? `<button class="btn sm" id="shelf-restore-btn">${escapeHtml(L.restoreTrashBtn(state.trashCount))}</button>`
+                : ''
+            }
+            <button class="btn sm primary" id="shelf-new-btn">${escapeHtml(L.newMapBtn)}</button>
+          </div>
         </div>
         <div class="shelf-list">${itemsHtml}</div>
       `;
@@ -411,9 +513,19 @@ function renderTopbar() {
         openModal({ type: 'newMap' });
       });
 
+      shelf.querySelector('#shelf-restore-btn')?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const res = await callTool('app_manage_map', { action: 'restore_trash' });
+        if (res?.structuredContent) {
+          applyPayload(res.structuredContent, false);
+          showToast(t().toastRestored);
+        }
+      });
+
       shelf.querySelectorAll('.shelf-item').forEach((el) => {
         el.addEventListener('click', async () => {
           const id = el.getAttribute('data-map-id');
+          state.confirmDeleteMapId = null;
           state.bookshelfOpen = false;
           const res = await callTool('app_manage_map', { action: 'switch', mapId: id });
           if (res?.structuredContent) applyPayload(res.structuredContent, false);
@@ -424,12 +536,41 @@ function renderTopbar() {
         btn.addEventListener('click', async (e) => {
           e.stopPropagation();
           const id = btn.getAttribute('data-del-map');
+          if (state.confirmDeleteMapId !== id) {
+            state.confirmDeleteMapId = id;
+            if (state.confirmDeleteTimer) clearTimeout(state.confirmDeleteTimer);
+            state.confirmDeleteTimer = setTimeout(() => {
+              state.confirmDeleteMapId = null;
+              if (state.bookshelfOpen) renderTopbar();
+            }, 3500);
+            renderTopbar();
+            return;
+          }
+          state.confirmDeleteMapId = null;
+          if (state.confirmDeleteTimer) clearTimeout(state.confirmDeleteTimer);
           const res = await callTool('app_manage_map', { action: 'delete', mapId: id });
-          if (res?.structuredContent) applyPayload(res.structuredContent, false);
+          if (res?.structuredContent) {
+            applyPayload(res.structuredContent, false);
+            showToast(t().toastTrashed);
+          }
         });
       });
     }
   }
+}
+
+function updateSelectionDom() {
+  const L = t();
+  document.querySelectorAll('.syn-card').forEach((el) => {
+    const id = el.id.replace(/^node-/, '');
+    el.classList.toggle('selected', id === state.selectedNodeId);
+    const pinBtn = el.querySelector('[data-action="pin-context"]');
+    if (pinBtn) {
+      const isPinned = id === state.pinnedNodeId;
+      pinBtn.classList.toggle('pinned-act', isPinned);
+      pinBtn.textContent = isPinned ? L.pinnedBtn : L.pinBtn;
+    }
+  });
 }
 
 function renderNodes() {
@@ -446,6 +587,7 @@ function renderNodes() {
     const kdCls = KIND_CLS[node.kind] || 'kd-branch';
     const isSelected = node.id === state.selectedNodeId;
     const isTrunkAnchor = node.id === trunkId;
+    const isPinned = node.id === state.pinnedNodeId;
 
     card.id = `node-${node.id}`;
     card.className = `syn-card ${kdCls} ${isSelected ? 'selected' : ''} ${isTrunkAnchor ? 'trunk-anchor' : ''}`;
@@ -467,7 +609,9 @@ function renderNodes() {
       ${node.codeRef ? `<div class="card-coderef" data-action="open-code">📄 ${escapeHtml(node.codeRef)}</div>` : ''}
       <div class="card-actions">
         <button class="act-btn primary-act" data-action="fork">${escapeHtml(L.forkBtn)}</button>
-        <button class="act-btn" data-action="pin-context">${escapeHtml(L.pinBtn)}</button>
+        <button class="act-btn ${isPinned ? 'pinned-act' : ''}" data-action="pin-context">${escapeHtml(
+          isPinned ? L.pinnedBtn : L.pinBtn
+        )}</button>
         <button class="act-btn" data-action="edit">${escapeHtml(L.editBtn)}</button>
       </div>
     `;
@@ -521,23 +665,13 @@ function renderNodes() {
       e.stopPropagation();
       const act = actionEl.getAttribute('data-action');
       if (act === 'cycle-status') {
-        const nextStatus = NEXT_STATUS[node.status] || 'todo';
-        node.status = nextStatus;
-        renderAll();
-        callTool('app_save_node', {
-          mapId: state.activeMap.id,
-          nodeId: node.id,
-          status: nextStatus,
-          setActive: false,
-        }).then((res) => {
-          if (res?.structuredContent) applyPayload(res.structuredContent, true);
-        });
+        cycleNodeStatus(node);
       } else if (act === 'fork') {
         selectNode(node, false);
         openModal({ type: 'fork', parentNode: node });
       } else if (act === 'pin-context') {
-        selectNode(node, true);
-        showToast(t().toastPinned(node.title));
+        selectNode(node, false);
+        togglePinContext(node);
       } else if (act === 'edit') {
         selectNode(node, false);
         openModal({ type: 'edit', node });
@@ -552,17 +686,115 @@ function renderNodes() {
   requestAnimationFrame(() => renderEdges());
 }
 
-async function selectNode(node, notifyPill = true) {
+function cycleNodeStatus(node) {
+  const nextStatus = NEXT_STATUS[node.status] || 'todo';
+  node.status = nextStatus;
+  renderAll();
+  callTool('app_save_node', {
+    mapId: state.activeMap.id,
+    nodeId: node.id,
+    status: nextStatus,
+    setActive: false,
+  }).then((res) => {
+    if (res?.structuredContent) applyPayload(res.structuredContent, true);
+  });
+}
+
+function selectNode(node, openDrawer = true) {
+  if (!node) return;
   state.selectedNodeId = node.id;
-  renderNodes();
+  if (openDrawer) state.drawerOpen = true;
+  updateSelectionDom();
+  renderReadingDrawer();
   callTool('app_focus_node', {
     mapId: state.activeMap.id,
     nodeId: node.id,
-    markAsTrunk: node.kind === 'trunk',
+    markAsTrunk: false,
   });
-  if (notifyPill) {
-    await attachNodeContextPill(node);
+}
+
+function renderReadingDrawer() {
+  const drawer = document.getElementById('reading-drawer');
+  if (!drawer) return;
+  const node = state.activeMap?.nodes?.find((n) => n.id === state.selectedNodeId);
+  if (!state.drawerOpen || !node) {
+    drawer.style.display = 'none';
+    drawer.innerHTML = '';
+    return;
   }
+
+  const L = t();
+  const kdCls = KIND_CLS[node.kind] || 'kd-branch';
+  const kdLabel = L.kind[node.kind] || L.kind.branch;
+  const stLabel = L.status[node.status] || L.status.todo;
+  const isPinned = state.pinnedNodeId === node.id;
+  const parent = state.activeMap.nodes.find((n) => n.id === node.parentId);
+  const children = state.activeMap.nodes.filter((n) => n.parentId === node.id);
+
+  drawer.style.display = 'flex';
+  drawer.innerHTML = `
+    <div class="drawer-head">
+      <div class="drawer-badges">
+        <span class="kind-badge ${kdCls}">${escapeHtml(kdLabel)}</span>
+        <button class="status-pill" id="dr-status-btn">${escapeHtml(stLabel)}</button>
+      </div>
+      <button class="icon-btn" id="dr-close-btn" title="Esc / R">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="drawer-title">${escapeHtml(node.title)}</div>
+      ${node.question ? `<div class="drawer-question">❓ ${formatRichText(node.question)}</div>` : ''}
+      <div class="drawer-summary">${node.summary ? formatRichText(node.summary) : `<span class="muted">${escapeHtml(L.emptySummary)}</span>`}</div>
+      ${node.takeaway ? `<div class="drawer-takeaway">💡 ${formatRichText(node.takeaway)}</div>` : ''}
+      ${node.codeRef ? `<div class="card-coderef" id="dr-code-btn">📄 ${escapeHtml(node.codeRef)}</div>` : ''}
+      ${
+        parent || children.length > 0
+          ? `<div class="drawer-nav">
+              ${
+                parent
+                  ? `<div class="nav-row"><span class="nav-lbl">${escapeHtml(L.parentNav)}</span><button class="chip-btn" data-jump="${escapeHtml(parent.id)}">${escapeHtml(parent.title)}</button></div>`
+                  : ''
+              }
+              ${
+                children.length > 0
+                  ? `<div class="nav-row"><span class="nav-lbl">${escapeHtml(L.childrenNav)}</span>${children
+                      .map((c) => `<button class="chip-btn" data-jump="${escapeHtml(c.id)}">${escapeHtml(c.title)}</button>`)
+                      .join('')}</div>`
+                  : ''
+              }
+            </div>`
+          : ''
+      }
+    </div>
+    <div class="drawer-foot">
+      <button class="btn sm primary" id="dr-fork-btn">${escapeHtml(L.forkBtn)}</button>
+      <button class="btn sm ${isPinned ? 'pinned-btn' : ''}" id="dr-pin-btn">${escapeHtml(isPinned ? L.pinnedBtn : L.pinBtn)}</button>
+      <button class="btn sm" id="dr-trunk-btn">${escapeHtml(L.setTrunkBtn)}</button>
+      <button class="btn sm" id="dr-edit-btn">${escapeHtml(L.editBtn)}</button>
+    </div>
+  `;
+
+  drawer.querySelector('#dr-close-btn').onclick = () => {
+    state.drawerOpen = false;
+    renderReadingDrawer();
+  };
+  drawer.querySelector('#dr-status-btn').onclick = () => cycleNodeStatus(node);
+  drawer.querySelector('#dr-code-btn')?.addEventListener('click', () => openCodeFileInPane(node.codeRef));
+  drawer.querySelector('#dr-fork-btn').onclick = () => openModal({ type: 'fork', parentNode: node });
+  drawer.querySelector('#dr-pin-btn').onclick = () => togglePinContext(node);
+  drawer.querySelector('#dr-edit-btn').onclick = () => openModal({ type: 'edit', node });
+  drawer.querySelector('#dr-trunk-btn').onclick = async () => {
+    const res = await callTool('app_focus_node', { mapId: state.activeMap.id, nodeId: node.id, markAsTrunk: true });
+    if (res?.structuredContent) applyPayload(res.structuredContent, true);
+  };
+  drawer.querySelectorAll('[data-jump]').forEach((btn) => {
+    btn.onclick = () => {
+      const target = state.activeMap.nodes.find((n) => n.id === btn.getAttribute('data-jump'));
+      if (target) {
+        centerOnNode(target);
+        selectNode(target, true);
+      }
+    };
+  });
 }
 
 async function openCodeFileInPane(rawPath) {
@@ -790,7 +1022,7 @@ function renderModal() {
           </div>
         </div>
         <label class="field-label">${escapeHtml(L.summaryField)}</label>
-        <textarea id="ed-summary" class="text-area" rows="3">${escapeHtml(n.summary)}</textarea>
+        <textarea id="ed-summary" class="text-area" rows="4">${escapeHtml(n.summary)}</textarea>
         <label class="field-label">${escapeHtml(L.takeawayField)}</label>
         <input id="ed-takeaway" class="text-input" value="${escapeHtml(n.takeaway)}" />
         <label class="field-label">${escapeHtml(L.codeRefField)}</label>
@@ -838,6 +1070,20 @@ function renderAll() {
   renderTopbar();
   applyTransform();
   renderNodes();
+  renderReadingDrawer();
+}
+
+function goBackToTrunk() {
+  if (!state.activeMap) return;
+  const trunk =
+    state.activeMap.nodes.find((n) => n.id === state.activeMap.trunkNodeId) ||
+    state.activeMap.nodes.find((n) => n.kind === 'trunk') ||
+    state.activeMap.nodes[0];
+  if (trunk) {
+    centerOnNode(trunk);
+    selectNode(trunk, false);
+    showToast(t().toastBackTrunk(trunk.title));
+  }
 }
 
 function setupViewportInteractions() {
@@ -846,9 +1092,10 @@ function setupViewportInteractions() {
 
   let panDrag = null;
   vp.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.syn-card') || e.target.closest('.bookshelf-panel')) return;
+    if (e.target.closest('.syn-card') || e.target.closest('.bookshelf-panel') || e.target.closest('.reading-drawer')) return;
     if (state.bookshelfOpen) {
       state.bookshelfOpen = false;
+      state.confirmDeleteMapId = null;
       renderTopbar();
     }
     vp.setPointerCapture(e.pointerId);
@@ -899,7 +1146,12 @@ function setupViewportInteractions() {
   document.getElementById('map-title-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
     state.bookshelfOpen = !state.bookshelfOpen;
+    state.confirmDeleteMapId = null;
     renderTopbar();
+  });
+
+  document.getElementById('btn-clear-pill')?.addEventListener('click', () => {
+    clearContextPill(false);
   });
 
   document.getElementById('btn-lang')?.addEventListener('click', () => {
@@ -908,18 +1160,7 @@ function setupViewportInteractions() {
     if (state.modal) renderModal();
   });
 
-  document.getElementById('btn-back-trunk')?.addEventListener('click', async () => {
-    if (!state.activeMap) return;
-    const trunk =
-      state.activeMap.nodes.find((n) => n.id === state.activeMap.trunkNodeId) ||
-      state.activeMap.nodes.find((n) => n.kind === 'trunk') ||
-      state.activeMap.nodes[0];
-    if (trunk) {
-      centerOnNode(trunk);
-      await selectNode(trunk, true);
-      showToast(t().toastBackTrunk(trunk.title));
-    }
-  });
+  document.getElementById('btn-back-trunk')?.addEventListener('click', goBackToTrunk);
 
   document.getElementById('btn-add-trunk')?.addEventListener('click', () => {
     if (!state.activeMap) return;
@@ -964,6 +1205,49 @@ function setupViewportInteractions() {
     scheduleSaveViewport();
   });
   document.getElementById('zoom-fit')?.addEventListener('click', fitAllNodes);
+
+  // Keyboard shortcuts (F/0 = fit, T/H = back to trunk, +/- = zoom, R = toggle reader, Esc = close)
+  window.addEventListener('keydown', (e) => {
+    const tag = e.target?.tagName;
+    const inEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
+    if (e.key === 'Escape') {
+      if (state.modal) {
+        closeModal();
+      } else if (state.bookshelfOpen) {
+        state.bookshelfOpen = false;
+        state.confirmDeleteMapId = null;
+        renderTopbar();
+      } else if (state.drawerOpen) {
+        state.drawerOpen = false;
+        renderReadingDrawer();
+      }
+      return;
+    }
+    if (inEditable || state.modal || e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const k = e.key.toLowerCase();
+    if (k === 'f' || k === '0') {
+      e.preventDefault();
+      fitAllNodes();
+    } else if (k === 't' || k === 'h') {
+      e.preventDefault();
+      goBackToTrunk();
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      state.zoom = Math.min(1.75, Number((state.zoom + 0.12).toFixed(2)));
+      applyTransform();
+      scheduleSaveViewport();
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      state.zoom = Math.max(0.35, Number((state.zoom - 0.12).toFixed(2)));
+      applyTransform();
+      scheduleSaveViewport();
+    } else if (k === 'r') {
+      e.preventDefault();
+      state.drawerOpen = !state.drawerOpen;
+      renderReadingDrawer();
+    }
+  });
 
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && state.connected) {

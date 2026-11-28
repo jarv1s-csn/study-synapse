@@ -66,7 +66,7 @@ const store = new SynapseStore(resolveDataDir());
 
 const server = new McpServer({
   name: 'study-synapse',
-  version: '1.0.0',
+  version: '1.0.1',
 });
 
 registerAppResource(
@@ -260,9 +260,9 @@ registerAppTool(
   'app_manage_map',
   {
     title: 'Manage Bookshelf Maps',
-    description: 'Create, switch, rename, or delete study maps from the UI bookshelf',
+    description: 'Create, switch, rename, soft-delete, or restore study maps from the UI bookshelf',
     inputSchema: z.object({
-      action: z.enum(['create', 'switch', 'delete', 'rename']),
+      action: z.enum(['create', 'switch', 'delete', 'rename', 'restore_trash']),
       mapId: z.string().optional(),
       title: z.string().optional(),
     }),
@@ -275,6 +275,8 @@ registerAppTool(
       store.switchMap(mapId);
     } else if (action === 'delete' && mapId) {
       store.deleteMap(mapId);
+    } else if (action === 'restore_trash') {
+      store.restoreLatestTrash();
     } else if (action === 'rename' && mapId && title) {
       const m = store.getMap(mapId);
       if (m) {

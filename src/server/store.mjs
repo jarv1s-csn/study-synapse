@@ -57,8 +57,10 @@ export class SynapseStore {
   constructor(dataDir) {
     this.dataDir = dataDir;
     this.mapsDir = path.join(dataDir, 'maps');
+    this.trashDir = path.join(dataDir, 'trash');
     this.stateFile = path.join(dataDir, 'state.json');
     fs.mkdirSync(this.mapsDir, { recursive: true });
+    fs.mkdirSync(this.trashDir, { recursive: true });
     this._ensureSeeded();
   }
 
@@ -229,24 +231,23 @@ export class SynapseStore {
   }
 
   getMap(mapId) {
+    if (mapId) {
+      const explicitFile = this._mapFile(mapId);
+      if (!fs.existsSync(explicitFile)) return null;
+      return JSON.parse(fs.readFileSync(explicitFile, 'utf8'));
+    }
     const state = this._readState();
-    const targetId = mapId || state.activeMapId;
-    if (!targetId) {
-      const list = this.listMaps();
-      if (list.length === 0) return null;
-      return this.getMap(list[0].id);
+    if (state.activeMapId) {
+      const activeFile = this._mapFile(state.activeMapId);
+      if (fs.existsSync(activeFile)) {
+        return JSON.parse(fs.readFileSync(activeFile, 'utf8'));
+      }
     }
-    const file = this._mapFile(targetId);
-    if (!fs.existsSync(file)) {
-      const list = this.listMaps();
-      if (list.length === 0) return null;
-      return this.getMap(list[0].id);
-    }
-    const map = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (state.activeMapId !== map.id) {
-      this._writeState({ activeMapId: map.id });
-    }
-    return map;
+    const list = this.listMaps();
+    if (list.length === 0) return null;
+    const fallbackId = list[0].id;
+    this._writeState({ activeMapId: fallbackId });
+    return JSON.parse(fs.readFileSync(this._mapFile(fallbackId), 'utf8'));
   }
 
   saveMap(map) {
@@ -338,17 +339,54 @@ export class SynapseStore {
   }
 
   deleteMap(mapId) {
-    const file = this._mapFile(mapId);
+    const safeId = String(mapId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const file = this._mapFile(safeId);
     if (fs.existsSync(file)) {
-      fs.unlinkSync(file);
+      fs.mkdirSync(this.trashDir, { recursive: true });
+      const trashFile = path.join(this.trashDir, `${safeId}.${Date.now()}.deleted.json`);
+      fs.renameSync(file, trashFile);
     }
+    const state = this._readState();
     const remaining = this.listMaps();
     if (remaining.length === 0) {
       this._ensureSeeded();
       return this.getMap();
     }
-    this._writeState({ activeMapId: remaining[0].id });
-    return this.getMap(remaining[0].id);
+    if (state.activeMapId === safeId || !fs.existsSync(this._mapFile(state.activeMapId))) {
+      this._writeState({ activeMapId: remaining[0].id });
+      return this.getMap(remaining[0].id);
+    }
+    return this.getMap(state.activeMapId);
+  }
+
+  getTrashCount() {
+    if (!fs.existsSync(this.trashDir)) return 0;
+    return fs.readdirSync(this.trashDir).filter((f) => f.endsWith('.deleted.json')).length;
+  }
+
+  restoreLatestTrash() {
+    if (!fs.existsSync(this.trashDir)) return this.getMap();
+    const files = fs
+      .readdirSync(this.trashDir)
+      .filter((f) => f.endsWith('.deleted.json'))
+      .map((f) => ({
+        name: f,
+        fullPath: path.join(this.trashDir, f),
+        mtimeMs: fs.statSync(path.join(this.trashDir, f)).mtimeMs,
+      }))
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    if (files.length === 0) return this.getMap();
+    const latest = files[0];
+    const restored = JSON.parse(fs.readFileSync(latest.fullPath, 'utf8'));
+    let targetId = String(restored.id || shortId('map')).replace(/[^a-zA-Z0-9_-]/g, '');
+    if (fs.existsSync(this._mapFile(targetId))) {
+      targetId = shortId('map');
+      restored.id = targetId;
+    }
+    atomicWriteJson(this._mapFile(targetId), restored);
+    fs.unlinkSync(latest.fullPath);
+    this._writeState({ activeMapId: targetId });
+    return this.getMap(targetId);
   }
 
   _computeNewNodeCoords(map, kind, parentId) {
@@ -584,7 +622,8 @@ export class SynapseStore {
   getPayload(mapId) {
     const activeMap = this.getMap(mapId);
     const mapsList = this.listMaps();
-    return { activeMap, mapsList };
+    const trashCount = this.getTrashCount();
+    return { activeMap, mapsList, trashCount };
   }
 
   formatMapSummaryText(map) {

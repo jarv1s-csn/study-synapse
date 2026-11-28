@@ -114,6 +114,41 @@ try {
     assert.equal(canvasJson.nodes.length, 2);
     assert.equal(canvasJson.edges.length, 1);
 
+    // Verify Fix 1: getMap / export_obsidian_canvas(otherMapId) does NOT mutate activeMapId!
+    const raftMapId = opened.structuredContent.activeMap.id;
+    await client.callTool({
+      name: 'create_study_map',
+      arguments: { title: 'Second Active Map' },
+    });
+    const stateBefore = await client.callTool({ name: 'app_get_state', arguments: {} });
+    const secondMapId = stateBefore.structuredContent.activeMap.id;
+    assert.notEqual(secondMapId, raftMapId);
+
+    // Export first map while second map is active -> active map MUST remain secondMapId
+    await client.callTool({
+      name: 'export_obsidian_canvas',
+      arguments: { mapId: raftMapId, outputPath: path.join(simData, 'raft2.canvas') },
+    });
+    const stateAfterRead = await client.callTool({ name: 'app_get_state', arguments: {} });
+    assert.equal(stateAfterRead.structuredContent.activeMap.id, secondMapId, 'getMap(mapId) mutated activeMapId!');
+
+    // Verify Fix 2: Soft-delete into trash/ and restore_trash
+    const afterDel = await client.callTool({
+      name: 'app_manage_map',
+      arguments: { action: 'delete', mapId: raftMapId },
+    });
+    assert.equal(afterDel.structuredContent.trashCount, 1, 'Deleted map should be in trash');
+    const afterRestore = await client.callTool({
+      name: 'app_manage_map',
+      arguments: { action: 'restore_trash' },
+    });
+    assert.equal(afterRestore.structuredContent.trashCount, 0, 'Trash should be empty after restore');
+    assert.equal(afterRestore.structuredContent.activeMap.title, 'Raft Consensus Study');
+
+    // Verify Fix 3 & 4 markers present in bundled UI HTML
+    assert(html.includes('reading-drawer'), 'Reading drawer missing in UI bundle');
+    assert(html.includes('btn-clear-pill'), 'Clear context pill button missing in UI bundle');
+
     console.log('MARKETPLACE_RELEASE_VERIFIED_OK', {
       trackedFilesScanned: trackedFiles.length,
       serverBundleKiB: (fs.statSync(serverScript).size / 1024).toFixed(1),
