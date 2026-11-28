@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="trunkGrad" x1="20" y1="20" x2="64" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="branchGrad" x1="52" y1="36" x2="108" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <path d="M38 26 V102" stroke="url(#trunkGrad)" stroke-width="7" stroke-linecap="round"/>
+  <path d="M38 46 C58 46, 64 34, 90 34" stroke="url(#branchGrad)" stroke-width="6" stroke-linecap="round"/>
+  <path d="M38 66 C62 66, 66 74, 94 74" stroke="url(#branchGrad)" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="38" cy="26" r="10" fill="#38BDF8" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="2.5"/>
+  <circle cx="38" cy="64" r="10" fill="#60A5FA" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="2.5"/>
+  <circle cx="38" cy="102" r="10" fill="#818CF8" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="2.5"/>
+  <rect x="80" y="22" width="24" height="24" rx="7" fill="#34D399" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="2.5"/>
+  <rect x="84" y="62" width="24" height="24" rx="7" fill="#FBBF24" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="2.5"/>
+</svg>

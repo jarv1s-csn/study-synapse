@@ -1,0 +1,25 @@
+{
+  "name": "study-synapse",
+  "version": "1.0.0",
+  "description": "Visual non-linear study map and branching canvas plugin for Google Antigravity.",
+  "license": "MIT",
+  "type": "module",
+  "author": {
+    "name": "Jarv1s",
+    "url": "https://github.com/jarv1s-csn"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jarv1s-csn/study-synapse.git"
+  },
+  "scripts": {
+    "build": "node src/build.mjs",
+    "test": "node src/verify.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "esbuild": "^0.25.0",
+    "zod": "^3.25.0"
+  }
+}
