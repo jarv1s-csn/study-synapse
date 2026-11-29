@@ -12,29 +12,42 @@ compatibility: Requires Node.js >= 20
 
 # Study Synapse Workflow
 
-`study-synapse` provides an interactive MCP App (`study-synapse_synapse`) in the Antigravity side pane (Aux Pane) and global view for non-linear learning.
+`study-synapse` provides an interactive MCP App (`study-synapse_synapse`) in the Antigravity side pane and global view: a spatial study canvas plus a full-page lecture reader for every node. Users double-click a card (or press "📖 Notes") to read one node, and "📖 Full Notes" to read the whole map as one document.
 
 ## When and How to Use
 
-1. **Starting a Study Session**:
-   - Call `create_study_map` with a concise `title` and 3–5 `trunk` nodes representing the core syllabus steps (`status: "learning"` for the first step, `"todo"` for upcoming steps).
-   - Immediately call `open_synapse` (`{}`) so the side-pane canvas opens or updates live without inserting redundant inline frames.
-2. **Handling Side-Questions & Context Pills (`[Study Synapse Focus]`)**:
-   - When a user asks a tangent question or sends a message tagged with `[Study Synapse]` / a parent `nodeId`:
-     1. Answer the question concisely and directly in the user's language.
-     2. Call `upsert_node` (`kind: "question"` or `"branch"`, `parentId` set to the parent node) to record a concise `summary` (2–4 lines) and a one-line `takeaway`.
-     3. Call `open_synapse` (`{}`) to refresh the live side pane.
-     4. Remind the user in one short line that they can return to the active trunk node whenever ready.
-3. **Code Walkthroughs & Mastery Tracking**:
-   - Use `kind: "code"` (with optional `codeRef` file path) for architecture or guardrail code inspections, and `kind: "summary"` for wrap-up syntheses.
-   - Update `status` as the user progresses: `"todo"`, `"learning"`, `"review"`, or `"mastered"`.
-4. **Exporting to Obsidian**:
-   - When requested, call `export_obsidian_canvas` (passing `outputPath` if the user specifies a target folder or vault path) to write a JSON Canvas 1.0 `.canvas` file.
+1. **Starting a session**: call `create_study_map` with a concise `title` and 3–5 `trunk` nodes (`"learning"` for the first, `"todo"` for the rest), then call `open_synapse` (`{}`) to open or refresh the side pane.
+2. **Side-questions** (`[Study Synapse Focus]` pill or `[Study Synapse Branch Question]`):
+   1. Answer conclusion-first in the user's language.
+   2. Call `upsert_node` (`kind: "question"` or `"branch"`, `parentId` = parent node) with **takeaway, summary and notes** (see below).
+   3. Call `open_synapse` (`{}`) to refresh.
+   4. Remind the user in one line they can return to the active trunk node.
+3. **Code & mastery**: use `kind: "code"` (optional `codeRef`) for code walkthroughs and `kind: "summary"` for wrap-ups; update `status` among `"todo"`, `"learning"`, `"review"`, `"mastered"`.
+4. **Section wrap-up**: when all sub-branches under a parent are done, update the parent's `takeaway` and `notes` with a section-level synthesis (a comparison table across sub-branches works well).
+5. **Export**: call `export_obsidian_canvas` when requested.
 
-## Node Authoring Guidelines
+## Lecture Notes (`notes`) — Mandatory
 
-- **Layer brief cards vs. deep reader notes**:
-  - Keep `title` under 40 characters and `summary` to 2–3 concise lines for scannable canvas cards.
-  - Put the crispest one-sentence synthesis in `takeaway` (pinned at the top of the reader and automatically rolled up into parent & global synthesis outlines).
-  - Write structured deep-dive bullets (mechanisms, comparisons, trade-offs, edge cases) into `notes` so opening a card in the Synthesis Reader provides rich review material beyond the brief card face. When finishing sub-branches under a parent node, update the parent node's `takeaway`/`notes` with an overarching synthesis.
-- Match the language used by the user in the conversation.
+Every time you explain a node, answer a branch question, or wrap up a section, the same `upsert_node` call MUST include:
+
+| Field | Shown in | Rule |
+| --- | --- | --- |
+| `title` | Card title | Under 40 characters |
+| `takeaway` | Pinned banner, parent rollups, full notes | One crisp sentence |
+| `summary` | Canvas card face | 2–3 lines |
+| `notes` | Full-page lecture reader | Required structured Markdown, ~150–800 words |
+
+Recommended skeleton:
+
+```
+## Core idea
+## Comparison & trade-offs   (prefer a Markdown table)
+## Pitfalls & follow-up guards
+## One-line recap
+```
+
+Rules:
+
+- If a tool result contains `⚠️ [notes missing]`, immediately call `upsert_node` again to add notes.
+- Distill what was actually discussed. Label extra material as "supplement" and unverified numbers or paper claims as "to verify"; never invent them.
+- Do not put `|` inside table cells. Supported Markdown: headings, tables, lists, `inline code`, **bold**, blockquotes, fenced code.

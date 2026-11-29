@@ -641,7 +641,8 @@ export class SynapseStore {
     ];
     for (const n of map.nodes) {
       const prefix = n.kind === 'trunk' || n.kind === 'summary' ? '● Trunk' : '↳ Branch';
-      lines.push(`- ${prefix} [${n.id}] (parent:${n.parentId || 'root'}) ${STATUS_LABELS[n.status] || ''} ${n.title}${n.takeaway ? ` — Takeaway: ${n.takeaway}` : ''}`);
+      const missing = n.status !== 'todo' && !String(n.notes || '').trim() ? ' [notes missing]' : '';
+      lines.push(`- ${prefix} [${n.id}] (parent:${n.parentId || 'root'}) ${STATUS_LABELS[n.status] || ''} ${n.title}${n.takeaway ? ` — Takeaway: ${n.takeaway}` : ''}${missing}`);
     }
     return lines.join('\n');
   }

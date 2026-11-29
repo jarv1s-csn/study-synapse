@@ -66,7 +66,7 @@ const store = new SynapseStore(resolveDataDir());
 
 const server = new McpServer({
   name: 'study-synapse',
-  version: '1.0.2',
+  version: '1.0.3',
 });
 
 registerAppResource(
@@ -198,7 +198,7 @@ server.registerTool(
       status: z.enum(NODE_STATUSES).optional().describe('Mastery status: todo | learning | review | mastered'),
       question: z.string().optional().describe('Optional question that triggered this branch'),
       summary: z.string().optional().describe('2-3 line concise card overview shown on the canvas'),
-      notes: z.string().optional().describe('Structured detailed study notes (bullet points, trade-offs, comparisons) shown in the right-side synthesis reader'),
+      notes: z.string().optional().describe('REQUIRED whenever you explain a node or answer a branch question: structured Markdown lecture notes shown on the full-page reader (## Core idea / ## Comparison & trade-offs as a table / ## Pitfalls / ## One-line recap). Do not put | inside table cells.'),
       takeaway: z.string().optional().describe('One-line memorable core conclusion shown at the top of the reader and in parent rollups'),
       codeRef: z.string().optional().describe('Optional workspace file path reference'),
       setActive: z.boolean().optional().describe('Set as active focused node (default true)'),
@@ -207,11 +207,15 @@ server.registerTool(
   },
   async (args) => {
     const { map, node } = store.upsertNode(args.mapId, args);
+    const notesMissing = node.status !== 'todo' && !String(node.notes || '').trim();
+    const warning = notesMissing
+      ? `\n⚠️ [notes missing] This node is "${node.status}" but has no lecture notes. Call upsert_node again now with nodeId="${node.id}" and structured Markdown notes (## Core idea / ## Comparison & trade-offs (table) / ## Pitfalls / ## One-line recap), then call open_synapse.`
+      : '';
     return {
       content: [
         {
           type: 'text',
-          text: `Saved node [${node.id}] "${node.title}" (kind:${node.kind}, status:${node.status}). Current trunk anchor: ${map.trunkNodeId || 'none'}`,
+          text: `Saved node [${node.id}] "${node.title}" (kind:${node.kind}, status:${node.status}). Current trunk anchor: ${map.trunkNodeId || 'none'}${warning}`,
         },
       ],
     };

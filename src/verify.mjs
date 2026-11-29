@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { renderMarkdown } from './ui/markdown.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -145,19 +146,35 @@ try {
     assert.equal(afterRestore.structuredContent.trashCount, 0, 'Trash should be empty after restore');
     assert.equal(afterRestore.structuredContent.activeMap.title, 'Raft Consensus Study');
 
-    // Verify Fix 3, 4 & v1.0.2 Synthesis Reader + notes persistence
-    await client.callTool({
+    // Verify v1.0.3 Full-Pane Lecture Reader, Markdown Table Renderer & Mandatory Notes Warning
+    const mdHtml = renderMarkdown('## Core\n| Mode | Latency |\n| --- | --- |\n| RT-2 | `3Hz` |\n');
+    assert(mdHtml.includes('<table class="md-table">') && mdHtml.includes('<code class="inline-code">3Hz</code>'), 'Markdown table render failed');
+
+    const missingWarn = await client.callTool({
+      name: 'upsert_node',
+      arguments: {
+        title: 'Node Without Notes',
+        kind: 'branch',
+        status: 'learning',
+        takeaway: 'Short takeaway only',
+      },
+    });
+    assert(missingWarn.content[0].text.includes('[notes missing]'), 'Expected missing-notes warning when status !== todo');
+
+    const filledRes = await client.callTool({
       name: 'upsert_node',
       arguments: {
         title: 'Leader Lease Details',
         kind: 'branch',
-        notes: '- Clock drift bound\n- Read-only quorum bypass',
+        status: 'mastered',
+        notes: '## Core idea\n- Clock drift bound\n- Read-only quorum bypass',
         takeaway: 'Bounded clock lease avoids read quorum',
       },
     });
+    assert(!filledRes.content[0].text.includes('[notes missing]'), 'Warning should clear when notes provided');
     const withNotes = await client.callTool({ name: 'app_get_state', arguments: {} });
     assert(withNotes.structuredContent.activeMap.nodes.some((n) => n.notes?.includes('Clock drift bound')), 'notes field was not persisted');
-    assert(html.includes('reading-drawer') && html.includes('btn-overview') && html.includes('rollup-box'), 'Synthesis reader markers missing in UI bundle');
+    assert(html.includes('id="lecture-page"') && html.includes('md-table') && !html.includes('id="reading-drawer"'), 'Full-pane lecture page markers missing in UI bundle');
     assert(html.includes('btn-clear-pill'), 'Clear context pill button missing in UI bundle');
 
     console.log('MARKETPLACE_RELEASE_VERIFIED_OK', {
