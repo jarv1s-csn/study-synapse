@@ -53,6 +53,7 @@ const html = `<!doctype html>
     --fg-secondary: var(--color-text-secondary, #94a3b8);
     --fg-muted: var(--color-text-tertiary, #64748b);
     --border-subtle: var(--color-border-primary, rgba(148, 163, 184, 0.22));
+    --ring-focus: var(--color-ring-primary, #38bdf8);
     --syn-trunk: #38bdf8;
     --syn-branch: #a78bfa;
     --syn-code: #f59e0b;
@@ -67,6 +68,7 @@ const html = `<!doctype html>
     --fg-secondary: var(--color-text-secondary, #475569);
     --fg-muted: var(--color-text-tertiary, #64748b);
     --border-subtle: var(--color-border-primary, rgba(15, 23, 42, 0.14));
+    --ring-focus: var(--color-ring-primary, #0284c7);
     --syn-trunk: #0284c7;
     --syn-branch: #7c3aed;
     --syn-code: #d97706;
@@ -80,23 +82,28 @@ const html = `<!doctype html>
     font-family: var(--font-sans, 'Microsoft YaHei UI', system-ui, -apple-system, 'Segoe UI', sans-serif);
     font-size: 13px; user-select: none;
   }
+  button:focus-visible, .syn-card:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible {
+    outline: 2px solid var(--ring-focus);
+    outline-offset: 2px;
+  }
   .topbar {
     position: fixed; top: 10px; left: 10px; right: 10px; z-index: 30;
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 7px 10px; background: var(--bg-panel); border: 1px solid var(--border-subtle);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 10px; background: var(--bg-panel); border: 1px solid var(--border-subtle);
     border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); flex-wrap: wrap;
   }
-  .topbar-left, .topbar-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .topbar-left, .topbar-right { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
   .map-title-btn {
     background: var(--bg-elevated); color: var(--fg-primary); border: 1px solid var(--border-subtle);
     border-radius: 7px; padding: 5px 10px; font-weight: 600; font-size: 12.5px; cursor: pointer;
     max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .map-title-btn:hover { border-color: var(--syn-trunk); }
-  .map-stats { font-size: 11.5px; color: var(--fg-secondary); padding: 0 4px; }
+  .map-stats { font-size: 11.5px; color: var(--fg-secondary); padding: 0 4px; white-space: nowrap; }
   .btn {
+    display: inline-flex; align-items: center; justify-content: center;
     background: var(--bg-elevated); color: var(--fg-primary); border: 1px solid var(--border-subtle);
-    border-radius: 7px; padding: 4px 9px; font-size: 12px; cursor: pointer;
+    border-radius: 7px; padding: 4px 8px; font-size: 12px; cursor: pointer; white-space: nowrap;
   }
   .btn:hover, .btn.active-tab { border-color: var(--syn-trunk); color: var(--syn-trunk); }
   .btn.primary { background: var(--syn-trunk); color: #fff; border-color: transparent; font-weight: 600; }
@@ -106,15 +113,25 @@ const html = `<!doctype html>
     background: rgba(52, 211, 153, 0.16); color: var(--syn-summary);
     border-color: var(--syn-summary); font-weight: 600;
   }
-  .btn.sm { padding: 3px 8px; font-size: 11.5px; }
+  .btn.sm { padding: 3px 7px; font-size: 11.5px; }
   .icon-btn {
     background: transparent; color: var(--fg-secondary); border: none; cursor: pointer;
     font-size: 13px; padding: 3px 6px; border-radius: 5px;
   }
   .icon-btn:hover { background: var(--bg-elevated); color: var(--fg-primary); }
   .icon-btn.danger:hover { color: #ef4444; }
+
+  @media (max-width: 640px) {
+    .topbar { top: 8px; left: 8px; right: 8px; padding: 5px 7px; gap: 4px; }
+    .topbar-left, .topbar-right { gap: 4px; }
+    .map-stats { display: none; }
+    .map-title-btn { max-width: 144px; padding: 3px 7px; font-size: 11.5px; }
+    .btn { padding: 3px 6px; font-size: 11px; border-radius: 6px; }
+    .kb-badge { display: none; }
+  }
+
   .bookshelf-panel {
-    position: fixed; top: 54px; left: 10px; width: 320px; max-height: 360px; overflow-y: auto;
+    position: fixed; top: 54px; left: 10px; width: min(320px, calc(100vw - 20px)); max-height: 360px; overflow-y: auto;
     z-index: 40; background: var(--bg-panel); border: 1px solid var(--border-subtle);
     border-radius: 10px; padding: 10px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28); display: none;
   }
@@ -172,7 +189,11 @@ const html = `<!doctype html>
   .card-question { font-size: 11.5px; color: var(--syn-branch); background: var(--bg-elevated); padding: 4px 7px; border-radius: 6px; margin-bottom: 5px; line-height: 1.4; user-select: text; }
   .card-summary { font-size: 12px; color: var(--fg-secondary); line-height: 1.45; margin-bottom: 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; user-select: text; }
   .card-takeaway { font-size: 11.5px; font-weight: 500; color: var(--syn-summary); background: rgba(52, 211, 153, 0.1); padding: 4px 7px; border-radius: 6px; margin-bottom: 6px; line-height: 1.35; user-select: text; }
-  .card-coderef { font-family: Consolas, monospace; font-size: 11px; color: var(--syn-code); margin-bottom: 6px; text-decoration: underline; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-coderef {
+    display: block; width: 100%; text-align: left; background: transparent; border: none; padding: 0;
+    font-family: Consolas, monospace; font-size: 11px; color: var(--syn-code); margin-bottom: 6px;
+    text-decoration: underline; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
   .card-actions { display: flex; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border-subtle); }
   .act-btn { flex: 1; background: var(--bg-elevated); color: var(--fg-secondary); border: 1px solid transparent; border-radius: 6px; padding: 3px 4px; font-size: 11px; cursor: pointer; white-space: nowrap; }
   .act-btn.icon-only { flex: 0 0 26px; text-align: center; }
@@ -181,7 +202,7 @@ const html = `<!doctype html>
   .act-btn.lecture-act { color: var(--syn-branch); font-weight: 600; background: rgba(167, 139, 250, 0.11); }
   .act-btn.pinned-act { color: var(--syn-summary); font-weight: 600; border-color: var(--syn-summary); background: rgba(52, 211, 153, 0.14); }
 
-  /* Full-Pane Immersive Lecture Page (replaces cramped floating drawer) */
+  /* Full-Pane Immersive Lecture Page */
   .lecture-page {
     position: fixed; inset: 0; z-index: 42;
     background: var(--bg-canvas);
@@ -252,7 +273,7 @@ const html = `<!doctype html>
     background: var(--bg-panel); color: var(--fg-muted); font-size: 12.5px;
   }
 
-  /* Rich Markdown Typography & Tables */
+  /* Rich Markdown Typography, Links, Math, Task Lists & Tables */
   .md-body {
     font-size: 13.5px; line-height: 1.68; color: var(--fg-primary);
   }
@@ -263,8 +284,24 @@ const html = `<!doctype html>
   h2.md-h, h3.md-h { font-size: 15px; }
   h4.md-h, h5.md-h { font-size: 13.5px; border-bottom: none; margin-bottom: 5px; }
   .md-p { margin: 0 0 10px; }
+  .md-link {
+    color: var(--syn-trunk); text-decoration: underline; text-underline-offset: 2px;
+    cursor: pointer; word-break: break-word;
+  }
+  .md-link:hover { opacity: 0.85; }
+  .md-math {
+    font-family: 'Cambria Math', Georgia, Consolas, serif; font-size: 13px;
+    background: var(--bg-elevated); padding: 1px 5px; border-radius: 4px;
+  }
+  .md-math-block {
+    margin: 10px 0 14px; padding: 10px 14px; border-radius: 8px;
+    background: var(--bg-panel); border: 1px solid var(--border-subtle);
+    font-family: 'Cambria Math', Georgia, Consolas, serif; font-size: 13.5px; overflow-x: auto;
+  }
   .md-list { margin: 0 0 12px; padding-left: 20px; }
   .md-list li { margin-bottom: 5px; }
+  .md-list li.md-task { list-style: none; margin-left: -16px; }
+  .md-list li.md-task label { display: inline-flex; align-items: baseline; gap: 6px; }
   .md-quote {
     margin: 10px 0 12px; padding: 8px 12px; border-left: 3px solid var(--syn-trunk);
     background: var(--bg-panel); border-radius: 0 7px 7px 0; color: var(--fg-secondary);
@@ -392,6 +429,8 @@ const html = `<!doctype html>
   }
   .modal-box.wide { max-width: 560px; }
   .modal-head { display: flex; justify-content: space-between; align-items: center; font-weight: 650; font-size: 13.5px; margin-bottom: 10px; }
+  .field-head-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; margin-bottom: 4px; }
+  .field-head-row .field-label { margin: 0; }
   .field-label { display: block; font-size: 11.5px; color: var(--fg-secondary); margin-top: 8px; margin-bottom: 4px; }
   .text-input, .text-area, .select-input {
     width: 100%; background: var(--bg-elevated); color: var(--fg-primary);
@@ -408,7 +447,7 @@ const html = `<!doctype html>
   .modal-foot.between { justify-content: space-between; }
   .foot-right { display: flex; gap: 6px; }
   .toast {
-    position: fixed; top: 58px; left: 50%; z-index: 60; max-width: 360px;
+    position: fixed; top: 58px; left: 50%; z-index: 60; max-width: 380px;
     background: var(--bg-panel); color: var(--fg-primary); border: 1px solid var(--syn-trunk);
     border-radius: 8px; padding: 7px 12px; font-size: 12px; opacity: 0; pointer-events: none;
     transform: translate(-50%, -6px); transition: opacity 0.18s, transform 0.18s;
@@ -423,13 +462,14 @@ const html = `<!doctype html>
       <button class="map-title-btn" id="map-title-btn">📚 Study Synapse ▾</button>
       <span class="map-stats" id="map-stats"></span>
       <button class="btn sm pill-clear-btn" id="btn-clear-pill" style="display:none" title="Clear pinned chat context pill"></button>
+      <button class="btn sm" id="btn-undo-node" style="display:none" title="Restore last deleted node"></button>
     </div>
     <div class="topbar-right">
       <button class="btn" id="btn-overview" title="Full Study Notes (G)">📖 Full Notes</button>
       <button class="btn" id="btn-back-trunk">⏎ Trunk</button>
       <button class="btn" id="btn-add-trunk">+ Node</button>
       <button class="btn" id="btn-auto-layout">✦ Layout</button>
-      <button class="btn" id="btn-sync" title="Sync">↻</button>
+      <button class="btn" id="btn-sync" title="Sync" aria-label="Sync">↻</button>
       <button class="btn" id="btn-lang" title="Switch Language / 切换中英文">中文</button>
       <button class="btn primary" id="btn-export">Export .canvas</button>
     </div>
@@ -443,10 +483,10 @@ const html = `<!doctype html>
   </div>
   <div class="lecture-page" id="lecture-page"></div>
   <div class="zoom-bar">
-    <button class="icon-btn" id="zoom-out">−</button>
-    <span id="zoom-label">92%</span>
-    <button class="icon-btn" id="zoom-in">+</button>
-    <button class="icon-btn" id="zoom-fit">⊡</button>
+    <button class="icon-btn" id="zoom-out" aria-label="Zoom out">−</button>
+    <span id="zoom-label">90%</span>
+    <button class="icon-btn" id="zoom-in" aria-label="Zoom in">+</button>
+    <button class="icon-btn" id="zoom-fit" aria-label="Fit all cards">⊡</button>
     <span class="kb-badge" id="kb-hint">⌨ dbl-click: notes</span>
   </div>
   <div class="modal-overlay" id="modal-overlay"></div>

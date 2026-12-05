@@ -1,7 +1,7 @@
 {
   "name": "study-synapse",
-  "version": "1.0.3",
-  "description": "Visual non-linear study map and branching canvas plugin for Google Antigravity.",
+  "version": "1.0.4",
+  "description": "Visual non-linear study map, branching canvas, and full-page Markdown lecture reader plugin for Google Antigravity.",
   "license": "MIT",
   "type": "module",
   "author": {
@@ -14,12 +14,12 @@
   },
   "scripts": {
     "build": "node src/build.mjs",
-    "test": "node src/verify.mjs"
+    "test": "node --test src/regression.test.mjs && node src/verify.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "esbuild": "^0.25.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   }
 }

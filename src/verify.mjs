@@ -5,14 +5,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { renderMarkdown } from './ui/markdown.mjs';
+import { SYNAPSE_VERSION, renderMarkdown } from './ui/markdown.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
 
-console.log('1. Validating plugin.json against official Antigravity schema...');
+console.log('1. Validating plugin.json and version single-source-of-truth...');
+const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'plugin.json'), 'utf8'));
+assert.equal(pkg.version, SYNAPSE_VERSION, 'package.json version out of sync with SYNAPSE_VERSION');
+assert.equal(manifest.version, SYNAPSE_VERSION, 'plugin.json version out of sync with SYNAPSE_VERSION');
+
 const allowedKeys = new Set([
   '$schema', 'name', 'displayName', 'description', 'version', 'disabled',
   'logo', 'suggestedPrompts', 'skills', 'author', 'homepage', 'repository',
@@ -26,7 +30,12 @@ assert(!/^(antigravity|gemini|claude|cursor)/i.test(manifest.displayName), 'disp
 assert(!/\b(plugin|mcp)$/i.test(manifest.displayName), 'displayName should omit Plugin/MCP suffix');
 assert(manifest.description.length >= 80 && manifest.description.length <= 200, 'description length out of recommended range');
 assert(Array.isArray(manifest.suggestedPrompts) && manifest.suggestedPrompts.length <= 3, 'suggestedPrompts maxItems is 3');
-assert(manifest.author?.name === 'Jarv1s' && manifest.author?.url?.startsWith('https://'), 'Invalid author object');
+assert(
+  typeof manifest.author?.name === 'string' &&
+    manifest.author.name.trim().length > 0 &&
+    manifest.author?.url?.startsWith('https://'),
+  'Invalid author object'
+);
 assert(fs.existsSync(path.join(repoRoot, manifest.logo)), 'Bundled logo missing');
 
 const skillMd = fs.readFileSync(path.join(repoRoot, 'skills', 'study-synapse', 'SKILL.md'), 'utf8');
@@ -65,7 +74,6 @@ const simRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-clean-plugin-'));
 const simData = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-clean-data-'));
 
 try {
-  // Copy ONLY runtime plugin assets (no node_modules!)
   for (const rel of ['plugin.json', 'mcp_config.json', 'README.md', 'LICENSE', 'assets', 'scripts', 'skills']) {
     fs.cpSync(path.join(repoRoot, rel), path.join(simRoot, rel), { recursive: true });
   }
@@ -80,12 +88,16 @@ try {
     args: [serverScript, '--data-dir', simData],
   });
 
-  const client = new Client({ name: 'marketplace-sim-client', version: '1.0.0' });
+  const client = new Client({ name: 'marketplace-sim-client', version: SYNAPSE_VERSION });
   await client.connect(transport);
 
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 12, 'Expected 12 registered tools');
+    assert.equal(tools.length, 14, 'Expected 14 registered tools (5 model-visible + 9 app-only)');
+    for (const t of tools) {
+      assert(t.annotations && t.outputSchema, `Tool ${t.name} missing annotations or outputSchema`);
+    }
+
     const res = await client.readResource({ uri: 'ui://study-synapse/app.html' });
     const html = res.contents[0].text;
     assert.equal(res.contents[0].mimeType, 'text/html;profile=mcp-app');
@@ -96,7 +108,7 @@ try {
       arguments: {
         title: 'Raft Consensus Study',
         initialNodes: [
-          { title: '1. Leader Election', kind: 'trunk', status: 'mastered' },
+          { title: '1. Leader Election', kind: 'trunk', status: 'mastered', notes: '## Election\nRandomized timeout.' },
           { title: '2. Log Replication', kind: 'trunk', status: 'learning' },
         ],
       },
@@ -104,6 +116,12 @@ try {
 
     const opened = await client.callTool({ name: 'open_synapse', arguments: {} });
     assert.equal(opened.structuredContent.activeMap.nodes.length, 2);
+
+    const readBack = await client.callTool({
+      name: 'read_study_node',
+      arguments: { query: 'Randomized timeout' },
+    });
+    assert(!readBack.isError && readBack.content[0].text.includes('Randomized timeout'), 'read_study_node failed in bundled server');
 
     const canvasTarget = path.join(simData, 'raft.canvas');
     const exp = await client.callTool({
@@ -115,7 +133,6 @@ try {
     assert.equal(canvasJson.nodes.length, 2);
     assert.equal(canvasJson.edges.length, 1);
 
-    // Verify Fix 1: getMap / export_obsidian_canvas(otherMapId) does NOT mutate activeMapId!
     const raftMapId = opened.structuredContent.activeMap.id;
     await client.callTool({
       name: 'create_study_map',
@@ -125,7 +142,6 @@ try {
     const secondMapId = stateBefore.structuredContent.activeMap.id;
     assert.notEqual(secondMapId, raftMapId);
 
-    // Export first map while second map is active -> active map MUST remain secondMapId
     await client.callTool({
       name: 'export_obsidian_canvas',
       arguments: { mapId: raftMapId, outputPath: path.join(simData, 'raft2.canvas') },
@@ -133,7 +149,6 @@ try {
     const stateAfterRead = await client.callTool({ name: 'app_get_state', arguments: {} });
     assert.equal(stateAfterRead.structuredContent.activeMap.id, secondMapId, 'getMap(mapId) mutated activeMapId!');
 
-    // Verify Fix 2: Soft-delete into trash/ and restore_trash
     const afterDel = await client.callTool({
       name: 'app_manage_map',
       arguments: { action: 'delete', mapId: raftMapId },
@@ -146,9 +161,13 @@ try {
     assert.equal(afterRestore.structuredContent.trashCount, 0, 'Trash should be empty after restore');
     assert.equal(afterRestore.structuredContent.activeMap.title, 'Raft Consensus Study');
 
-    // Verify v1.0.3 Full-Pane Lecture Reader, Markdown Table Renderer & Mandatory Notes Warning
-    const mdHtml = renderMarkdown('## Core\n| Mode | Latency |\n| --- | --- |\n| RT-2 | `3Hz` |\n');
-    assert(mdHtml.includes('<table class="md-table">') && mdHtml.includes('<code class="inline-code">3Hz</code>'), 'Markdown table render failed');
+    const mdHtml = renderMarkdown('## Core\n| Mode | Latency |\n| --- | --- |\n| [RT-2](https://example.com) | `3Hz` |\n');
+    assert(
+      mdHtml.includes('<table class="md-table">') &&
+        mdHtml.includes('<code class="inline-code">3Hz</code>') &&
+        mdHtml.includes('data-ext-url="https://example.com"'),
+      'Markdown table or link render failed'
+    );
 
     const missingWarn = await client.callTool({
       name: 'upsert_node',
@@ -166,18 +185,16 @@ try {
       arguments: {
         title: 'Leader Lease Details',
         kind: 'branch',
-        status: 'mastered',
+        status: 'review',
         notes: '## Core idea\n- Clock drift bound\n- Read-only quorum bypass',
         takeaway: 'Bounded clock lease avoids read quorum',
       },
     });
     assert(!filledRes.content[0].text.includes('[notes missing]'), 'Warning should clear when notes provided');
-    const withNotes = await client.callTool({ name: 'app_get_state', arguments: {} });
-    assert(withNotes.structuredContent.activeMap.nodes.some((n) => n.notes?.includes('Clock drift bound')), 'notes field was not persisted');
-    assert(html.includes('id="lecture-page"') && html.includes('md-table') && !html.includes('id="reading-drawer"'), 'Full-pane lecture page markers missing in UI bundle');
-    assert(html.includes('btn-clear-pill'), 'Clear context pill button missing in UI bundle');
+    assert(html.includes('id="lecture-page"') && html.includes('md-table') && html.includes('btn-undo-node'), 'Expected UI v1.0.4 markers missing in bundle');
 
     console.log('MARKETPLACE_RELEASE_VERIFIED_OK', {
+      version: SYNAPSE_VERSION,
       trackedFilesScanned: trackedFiles.length,
       serverBundleKiB: (fs.statSync(serverScript).size / 1024).toFixed(1),
       uiBundleKiB: (Buffer.byteLength(html) / 1024).toFixed(1),

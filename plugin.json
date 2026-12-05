@@ -2,12 +2,12 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "study-synapse",
   "displayName": "Study Synapse",
-  "version": "1.0.3",
-  "description": "Visual non-linear study map and branching canvas: fork side-questions without derailing your main thread, track mastery, and export Obsidian canvases.",
+  "version": "1.0.4",
+  "description": "Visual non-linear study map and full-page Markdown lecture reader: grow trunk steps progressively, fork side-questions cleanly, and export Obsidian canvases.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Open Study Synapse and map out a structured learning plan for this topic",
-    "Record our side-question and key takeaway as a branch node on Study Synapse",
+    "Open Study Synapse and check or start our progressive study map for this topic",
+    "Record our verified section takeaway and lecture notes onto Study Synapse",
     "Export my active Study Synapse learning map to an Obsidian .canvas file"
   ],
   "author": {
@@ -23,6 +23,7 @@
     "canvas",
     "mindmap",
     "branching",
+    "lecture-notes",
     "obsidian",
     "synapse"
   ]

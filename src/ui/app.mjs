@@ -3,10 +3,13 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
+import { z } from 'zod';
 import {
+  SYNAPSE_VERSION,
   escapeHtml,
   inlineMd,
   renderMarkdown,
+  estimateCardHeight,
   isSpineNode,
   collectSubordinateBranches,
   buildSemanticBreadcrumb,
@@ -14,6 +17,23 @@ import {
 } from './markdown.mjs';
 
 const STATUS_ICON = { todo: '⬜', learning: '🟦', review: '🟨', mastered: '🟩' };
+const MIN_ZOOM = 0.18;
+const MAX_ZOOM = 1.75;
+const CARD_W = 276;
+
+const TOGGLE_AUX_PANE_SCHEMA = z.object({ isError: z.boolean().optional() }).passthrough();
+
+export function resolveCodeFileUri(rawPath) {
+  const clean = String(rawPath || '')
+    .trim()
+    .replace(/:\d+(?::\d+)?$/, '')
+    .replace(/\\/g, '/');
+  if (!clean) return null;
+  if (clean.startsWith('file://')) return clean;
+  if (/^[a-zA-Z]:\//.test(clean)) return `file:///${clean}`;
+  if (clean.startsWith('/')) return `file://${clean}`;
+  return null;
+}
 
 const I18N = {
   en: {
@@ -27,6 +47,8 @@ const I18N = {
     addNode: '+ Node',
     autoLayout: '✦ Layout',
     exportBtn: 'Export .canvas',
+    exportOverwriteBtn: 'Overwrite .canvas?',
+    undoNodeBtn: (n) => `↶ Undo (${n})`,
     langBtn: '中文',
     trunkFlag: 'Trunk',
     forkBtn: '+ Fork',
@@ -43,13 +65,16 @@ const I18N = {
     nodesUnit: 'nodes',
     newMapModalTitle: 'Create Study Map',
     topicLabel: 'Topic Title',
-    topicPlaceholder: 'e.g., Distributed Consensus & Raft',
+    topicPlaceholder: 'e.g., PyTorch Core Pipeline',
     cancel: 'Cancel',
+    discardBtn: 'Discard Edits',
     create: 'Create',
     forkFrom: (x) => `↳ Fork from "${x}"`,
     branchKind: 'Node Kind',
+    parentField: 'Parent Node',
+    rootOption: '— Root (No parent) —',
     questionLabel: 'Question or Node Title',
-    questionPlaceholder: 'e.g., How does leader lease prevent split-brain reads?',
+    questionPlaceholder: 'e.g., Why must we call optimizer.zero_grad() every batch?',
     forkHintMsg: 'Creates a branch card and asks the AI to write a takeaway plus full lecture notes back onto it.',
     forkHintNoMsg: 'Global view: chat actions are unavailable here. Open Study Synapse from a chat side pane for one-click Q&A.',
     cardOnly: 'Card Only',
@@ -60,11 +85,14 @@ const I18N = {
     statusField: 'Mastery',
     takeawayField: 'One-line conclusion (takeaway)',
     summaryField: 'Card brief (2–3 lines on canvas)',
-    notesField: 'Lecture notes (Markdown: ## headings, | tables |, - lists, `code`)',
+    notesField: 'Lecture notes (Markdown: ## headings, | tables |, [links](https://...), `code`, $math$)',
+    restorePrevNotesBtn: (n) => `↺ Restore previous version (${n})`,
     codeRefField: 'Workspace file path (optional)',
     deleteNode: 'Delete',
+    confirmDeleteNode: 'Confirm Delete?',
     setTrunkBtn: 'Set Trunk',
     saveBtn: 'Save',
+    unsavedWarn: 'Unsaved changes — press close/Esc again to discard.',
     takeawayHeading: 'Core conclusion',
     noTakeawayYet: 'No one-line conclusion yet.',
     briefHeading: 'Overview',
@@ -81,16 +109,21 @@ const I18N = {
     notesMissingTag: 'no notes',
     overviewProgress: (m, r, l, tot) => `🟩 ${m} mastered · 🟨 ${r} review · 🟦 ${l} learning · ${tot} nodes`,
     notesCoverage: (k, n) => `${k}/${n} sections have notes`,
-    kbBadge: '⌨ dbl-click: notes · G · F · T',
-    shortcutHint: 'Double-click a card to read its notes · G full notes · R/Enter open notes · F fit · T trunk · +/- zoom · Esc back · ←/→ previous/next section',
+    kbBadge: '⌨ dbl-click/Enter: notes · G · F · T',
+    shortcutHint: 'Double-click or press Enter on a card to read notes · G full notes · F fit · T trunk · +/- zoom · Esc back · ←/→ prev/next',
     toastPinned: (x) => `Pinned "${x}" to the chat input`,
     toastUnpinned: 'Cleared the chat context pill',
     toastTrashed: 'Map moved to trash (restore from the bookshelf)',
     toastRestored: 'Map restored from trash',
+    toastNodeDeleted: 'Node moved to undo stack (click Undo in top bar to restore)',
+    toastNodeRestored: (x) => `Restored node "${x}"`,
+    toastPrevNotesLoaded: 'Loaded previous lecture notes into editor (click Save to keep)',
     toastBackTrunk: (x) => `Centered on trunk "${x}"`,
-    toastLayout: 'Tree layout organized',
+    toastLayout: 'Tree layout organized without overlap',
     toastSynced: 'Synced latest map state',
     toastExported: (p) => `Exported .canvas: ${p}`,
+    toastExportExists: 'Canvas file already exists — click "Overwrite .canvas?" to replace it',
+    toastFileOpenErr: (p) => `Could not open in side pane: ${p}`,
     toastSent: 'Sent to chat',
     promptBranchAsk: ({ map, p, nodeId, question, trunkTitle }) =>
       [
@@ -100,7 +133,7 @@ const I18N = {
         `- New branch node ID: ${nodeId}`,
         `- Question: ${question}`,
         '',
-        `Answer conclusion-first. Then call study-synapse_synapse upsert_node to update nodeId="${nodeId}" with takeaway (one sentence), summary (2-3 line card brief), notes (structured Markdown lecture notes: ## Core idea / ## Comparison & trade-offs (table) / ## Pitfalls / ## One-line recap) and status "review" or "mastered"; then call open_synapse and remind me I can return to "${trunkTitle}".`,
+        `Answer conclusion-first in plain language. Then call study-synapse_synapse upsert_node to update nodeId="${nodeId}" with takeaway (one sentence), summary (2-3 line card brief), notes (structured Markdown lecture notes: ## Core idea / ## Comparison & trade-offs (table) / ## Pitfalls / ## One-line recap), and keep status as "learning" or "review" (do NOT set "mastered" until verified); then call open_synapse and remind me I can return to "${trunkTitle}".`,
       ].join('\n'),
     promptBranchNew: ({ map, p, nodeId, question }) =>
       [
@@ -108,7 +141,7 @@ const I18N = {
         `Map: "${map.title}" (mapId: ${map.id}) | Parent: "${p.title}"`,
         p.summary ? `Background: ${p.summary}` : '',
         `Question: ${question}`,
-        `After explaining, call study-synapse_synapse upsert_node (mapId="${map.id}", nodeId="${nodeId}") with takeaway, summary and structured Markdown notes.`,
+        `After explaining, call study-synapse_synapse upsert_node (mapId="${map.id}", nodeId="${nodeId}") with takeaway, summary, structured Markdown notes, and status "learning" or "review".`,
       ]
         .filter(Boolean)
         .join('\n'),
@@ -119,7 +152,7 @@ const I18N = {
         `- Section node: [${node.id}] "${node.title}"`,
         `- Sub-branch conclusions so far:\n${digest}`,
         '',
-        `Synthesize an overarching conclusion for "${node.title}". Call upsert_node (mapId="${map.id}", nodeId="${node.id}") to update takeaway (one sentence) and notes (Markdown with a comparison table across sub-branches, key mechanisms, pitfalls, one-line recap), then call open_synapse.`,
+        `First call read_study_node (mapId="${map.id}", nodeId="${node.id}") so existing lecture notes are not lost, then synthesize an overarching conclusion for "${node.title}" via upsert_node (takeaway + Markdown notes with a comparison table across sub-branches, key mechanisms, pitfalls, one-line recap), and call open_synapse.`,
       ].join('\n'),
     promptFillNotes: ({ map, node, digest }) =>
       [
@@ -146,6 +179,8 @@ const I18N = {
     addNode: '+ 节点',
     autoLayout: '✦ 排布',
     exportBtn: '导出 .canvas',
+    exportOverwriteBtn: '确认覆盖?',
+    undoNodeBtn: (n) => `↶ 撤销 (${n})`,
     langBtn: 'EN',
     trunkFlag: '主线锚点',
     forkBtn: '+ 分支追问',
@@ -162,13 +197,16 @@ const I18N = {
     nodesUnit: '节点',
     newMapModalTitle: '新建学习分支地图',
     topicLabel: '课题名称',
-    topicPlaceholder: '例如：Day 4 · M1/C05 Agent 状态编排',
+    topicPlaceholder: '例如：深入浅出 PyTorch 核心流水线',
     cancel: '取消',
+    discardBtn: '放弃修改',
     create: '创建地图',
     forkFrom: (x) => `↳ 从「${x}」拉出分支`,
     branchKind: '分支类型',
+    parentField: '挂载父节点',
+    rootOption: '— 顶层根节点（无父节点）—',
     questionLabel: '你的问题 / 节点标题',
-    questionPlaceholder: '例如：为什么旁支追问不会把主对话冲乱？',
+    questionPlaceholder: '例如：为什么每次反向传播前都要手动清空梯度？',
     forkHintMsg: '创建分支卡片并向 AI 提问，回答后自动把「一句话结论 + 完整讲义」写回这张卡片。',
     forkHintNoMsg: '当前为全局视图，无法发送聊天；从聊天右侧栏打开 Study Synapse 才能一键追问。',
     cardOnly: '仅建卡片',
@@ -179,11 +217,14 @@ const I18N = {
     statusField: '掌握状态',
     takeawayField: '一句话核心结论（takeaway）',
     summaryField: '画布简卡摘要（2~3 行）',
-    notesField: '讲义正文（Markdown：## 标题、| 表格 |、- 列表、`代码`）',
+    notesField: '讲义正文（支持 ## 标题、| 表格 |、[链接](https://...)、`代码`、$公式$）',
+    restorePrevNotesBtn: (n) => `↺ 载入上一版讲义 (${n})`,
     codeRefField: '关联代码文件（可选）',
     deleteNode: '删除节点',
+    confirmDeleteNode: '确认删除?',
     setTrunkBtn: '设为主线锚点',
     saveBtn: '保存',
+    unsavedWarn: '有未保存的修改，再点一次关闭或按 Esc 将放弃更改。',
     takeawayHeading: '本节核心结论',
     noTakeawayYet: '暂未提炼一句话结论。',
     briefHeading: '定位概述',
@@ -200,16 +241,21 @@ const I18N = {
     notesMissingTag: '缺讲义',
     overviewProgress: (m, r, l, tot) => `🟩 ${m} 稳定 · 🟨 ${r} 待巩固 · 🟦 ${l} 进行中 · 共 ${tot} 节点`,
     notesCoverage: (k, n) => `讲义覆盖 ${k} / ${n} 节`,
-    kbBadge: '⌨ 双击卡片=讲义 · G · F · T',
-    shortcutHint: '双击卡片读讲义 · G 全篇讲义 · R/回车 打开选中节点讲义 · F 适配全图 · T 回主干 · +/- 缩放 · Esc 返回 · ←/→ 上一节/下一节',
+    kbBadge: '⌨ 双击/回车=讲义 · G · F · T',
+    shortcutHint: '双击卡片或按回车读讲义 · G 全篇讲义 · F 适配全图 · T 回主干 · +/- 缩放 · Esc 返回 · ←/→ 上一节/下一节',
     toastPinned: (x) => `已挂载「${x}」定位胶囊，直接在聊天框输入即可`,
     toastUnpinned: '已清除聊天输入框定位胶囊',
     toastTrashed: '地图已移入回收站（可在书架顶部一键恢复）',
     toastRestored: '已从回收站恢复地图',
+    toastNodeDeleted: '节点已移入撤销栈（点顶栏「撤销」可一键恢复）',
+    toastNodeRestored: (x) => `已恢复节点「${x}」`,
+    toastPrevNotesLoaded: '已载入上一版讲义，核对无误后点「保存」生效',
     toastBackTrunk: (x) => `已回到主干「${x}」`,
-    toastLayout: '已自动整理树形排布',
+    toastLayout: '已按真实卡片高度自动防重叠排布',
     toastSynced: '已同步最新节点',
     toastExported: (p) => `已导出白板：${p}`,
+    toastExportExists: '同名白板已存在，再点一次「确认覆盖?」即可替换',
+    toastFileOpenErr: (p) => `当前视图无法在侧栏打开文件：${p}`,
     toastSent: '已发送到聊天',
     promptBranchAsk: ({ map, p, nodeId, question, trunkTitle }) =>
       [
@@ -219,15 +265,15 @@ const I18N = {
         `- 新分支节点 ID：${nodeId}`,
         `- 我的追问：${question}`,
         '',
-        `请结论先行解答；答完调用 study-synapse_synapse 的 upsert_node 更新 nodeId="${nodeId}"：takeaway（一句话结论）、summary（2~3 行卡片简述）、notes（结构化 Markdown 讲义：## 核心原理 / ## 对比与权衡（表格）/ ## 易错点与追问防线 / ## 一句话复述）、status 设为 review 或 mastered；然后调用 open_synapse 刷新，并提醒我可以回到主干「${trunkTitle}」。`,
+        `请先用大白话结论先行解答；答完调用 study-synapse_synapse 的 upsert_node 更新 nodeId="${nodeId}"：takeaway（一句话结论）、summary（2~3 行卡片简述）、notes（结构化 Markdown 讲义：## 核心原理 / ## 对比与权衡（表格）/ ## 易错点与追问防线 / ## 一句话复述），status 保持为 learning 或设为 review（未经闭卷/口头验收不要直接设为 mastered）；然后调用 open_synapse 刷新，并提醒我可以回到主干「${trunkTitle}」。`,
       ].join('\n'),
     promptBranchNew: ({ map, p, nodeId, question }) =>
       [
         '【Study Synapse 独立深挖】',
         `地图：《${map.title}》(mapId: ${map.id}) | 父节点：「${p.title}」`,
         p.summary ? `前置背景：${p.summary}` : '',
-        `请讲透这个问题（结论先行）：${question}`,
-        `讲清后调用 study-synapse_synapse 的 upsert_node（mapId="${map.id}", nodeId="${nodeId}"）写入 takeaway、summary 与结构化 Markdown notes 讲义。`,
+        `请用大白话讲透这个问题（结论先行）：${question}`,
+        `讲清后调用 study-synapse_synapse 的 upsert_node（mapId="${map.id}", nodeId="${nodeId}"）写入 takeaway、summary、结构化 Markdown notes 讲义，status 设为 learning 或 review。`,
       ]
         .filter(Boolean)
         .join('\n'),
@@ -238,7 +284,7 @@ const I18N = {
         `- 章节节点：[${node.id}]「${node.title}」`,
         `- 下属分支目前的结论：\n${digest}`,
         '',
-        `请为「${node.title}」提炼总括结论：调用 upsert_node（mapId="${map.id}", nodeId="${node.id}"）更新 takeaway（一句话）与 notes（Markdown：横向对比各子分支的表格、关键机制、易错点、一句话复述），然后调用 open_synapse 刷新。`,
+        `请先调用 read_study_node（mapId="${map.id}", nodeId="${node.id}"）读取该节点现有讲义以免覆盖丢失，再调用 upsert_node 更新 takeaway（一句话）与 notes（整合原有重点 + 横向对比各子分支的表格、易错点、一句话复述），然后调用 open_synapse 刷新。`,
       ].join('\n'),
     promptFillNotes: ({ map, node, digest }) =>
       [
@@ -258,8 +304,6 @@ const I18N = {
 
 const NEXT_STATUS = { todo: 'learning', learning: 'review', review: 'mastered', mastered: 'todo' };
 const KIND_CLS = { trunk: 'kd-trunk', question: 'kd-question', branch: 'kd-branch', code: 'kd-code', summary: 'kd-summary' };
-const CARD_W = 276;
-const CARD_H_EST = 148;
 
 const detectDefaultLang = () => {
   const nav = (typeof navigator !== 'undefined' && navigator.language) || 'en';
@@ -273,9 +317,11 @@ const state = {
   activeMap: null,
   mapsList: [],
   trashCount: 0,
+  deletedNodeCount: 0,
+  corruptMapFiles: [],
   panX: 40,
-  panY: 36,
-  zoom: 0.92,
+  panY: 56,
+  zoom: 0.9,
   selectedNodeId: null,
   pinnedNodeId: null,
   view: 'canvas', // 'canvas' | 'lecture'
@@ -284,17 +330,40 @@ const state = {
   bookshelfOpen: false,
   confirmDeleteMapId: null,
   confirmDeleteTimer: null,
+  confirmDeleteNodeId: null,
+  confirmDeleteNodeTimer: null,
+  confirmExportOverwrite: false,
+  confirmExportTimer: null,
+  confirmDiscardModal: false,
+  modalInitialSnapshot: null,
   modal: null,
   toastTimer: null,
 };
 
 const t = () => I18N[state.lang] || I18N.en;
 
-const app = new App({ name: 'Study Synapse', version: '1.0.3' }, {}, { autoResize: false });
+const app = new App({ name: 'Study Synapse', version: SYNAPSE_VERSION }, {}, { autoResize: false });
 
 const shortText = (s, n) => (String(s || '').length > n ? `${String(s).slice(0, n - 1)}…` : String(s || ''));
 const findNode = (id) => state.activeMap?.nodes?.find((n) => n.id === id) || null;
 const hasNotes = (n) => Boolean(String(n?.notes || '').trim());
+
+function getRenderedCardHeight(node) {
+  const el = typeof document !== 'undefined' ? document.getElementById(`node-${node.id}`) : null;
+  if (el && el.offsetHeight >= 100) return el.offsetHeight;
+  return estimateCardHeight(node);
+}
+
+function collectMeasuredCardHeights() {
+  const out = {};
+  for (const n of state.activeMap?.nodes || []) {
+    const el = document.getElementById(`node-${n.id}`);
+    if (el && el.offsetHeight >= 100) {
+      out[n.id] = el.offsetHeight;
+    }
+  }
+  return out;
+}
 
 function digestBranches(nodeId) {
   return collectSubordinateBranches(state.activeMap.nodes, nodeId)
@@ -310,7 +379,7 @@ function showToast(msg, isError = false) {
   if (state.toastTimer) clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => {
     el.className = 'toast';
-  }, 3200);
+  }, 3400);
 }
 
 function applyPayload(payload, preserveViewport = false) {
@@ -319,12 +388,18 @@ function applyPayload(payload, preserveViewport = false) {
   state.activeMap = payload.activeMap;
   if (Array.isArray(payload.mapsList)) state.mapsList = payload.mapsList;
   if (typeof payload.trashCount === 'number') state.trashCount = payload.trashCount;
+  state.deletedNodeCount =
+    typeof payload.deletedNodeCount === 'number'
+      ? payload.deletedNodeCount
+      : (payload.activeMap?.deletedNodes?.length || 0);
+  if (Array.isArray(payload.corruptMapFiles)) state.corruptMapFiles = payload.corruptMapFiles;
+
   const mapChanged = prevMapId && prevMapId !== state.activeMap.id;
   if (!preserveViewport || mapChanged || !prevMapId) {
-    const vp = state.activeMap.viewport || { panX: 40, panY: 36, zoom: 0.92 };
+    const vp = state.activeMap.viewport || { panX: 40, panY: 56, zoom: 0.9 };
     state.panX = typeof vp.panX === 'number' ? vp.panX : 40;
-    state.panY = typeof vp.panY === 'number' ? vp.panY : 36;
-    state.zoom = typeof vp.zoom === 'number' ? vp.zoom : 0.92;
+    state.panY = typeof vp.panY === 'number' ? vp.panY : 56;
+    state.zoom = typeof vp.zoom === 'number' ? vp.zoom : 0.9;
     if (mapChanged && state.pinnedNodeId) clearContextPill(true);
     if (mapChanged) state.view = 'canvas';
   }
@@ -339,19 +414,32 @@ function applyPayload(payload, preserveViewport = false) {
   renderAll();
 }
 
-async function callTool(name, args = {}) {
+async function callTool(name, args = {}, { silentError = false } = {}) {
   if (!state.connected) return null;
   try {
     const res = await app.callServerTool({ name, arguments: args });
     if (res?.isError) {
-      showToast(res.content?.[0]?.text || 'Operation failed', true);
-      return null;
+      if (!silentError) showToast(res.content?.[0]?.text || 'Operation failed', true);
+      return res;
     }
     return res;
   } catch (err) {
-    showToast(`Error: ${err?.message || err}`, true);
+    if (!silentError) showToast(`Error: ${err?.message || err}`, true);
     return null;
   }
+}
+
+async function openExternalLink(url) {
+  if (!url || !/^https?:\/\//i.test(url)) return;
+  if (state.connected && state.hostCaps?.openLinks !== false) {
+    try {
+      await app.openLink({ url });
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
+  showToast(url);
 }
 
 async function sendChatPrompt(text, newThread = false) {
@@ -395,7 +483,9 @@ async function attachNodeContextPill(node) {
   if (parent) ctxLines.push(`- Parent Node: [${parent.id}] "${parent.title}"`);
   if (trunk && trunk.id !== node.id) ctxLines.push(`- Active Trunk Anchor: [${trunk.id}] "${trunk.title}"`);
   if (node.summary) ctxLines.push(`- Current Summary: ${node.summary}`);
-  ctxLines.push('Answer relative to this node, then record takeaway + summary + Markdown notes via upsert_node and call open_synapse.');
+  ctxLines.push(
+    'Answer relative to this node. Before overwriting existing notes, call read_study_node; then record takeaway + summary + Markdown notes via upsert_node and call open_synapse.'
+  );
   try {
     await app.updateModelContext({ content: [{ type: 'text', text: ctxLines.join('\n') }] });
     state.pinnedNodeId = node.id;
@@ -434,13 +524,21 @@ async function togglePinContext(node) {
 
 // ---------- Canvas ----------
 
+function getSafeViewportInsets() {
+  const topbarEl = document.querySelector('.topbar');
+  const zoomBarEl = document.querySelector('.zoom-bar');
+  const top = (topbarEl?.offsetHeight || 46) + 18;
+  const bottom = (zoomBarEl?.offsetHeight || 34) + 18;
+  return { top, bottom, side: 18 };
+}
+
 function applyTransform() {
   const stage = document.getElementById('canvas-stage');
   const bg = document.getElementById('canvas-viewport');
   const zoomLabel = document.getElementById('zoom-label');
   if (stage) stage.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
   if (bg) {
-    const gridSize = Math.max(12, Math.round(24 * state.zoom));
+    const gridSize = Math.max(10, Math.round(24 * state.zoom));
     bg.style.backgroundSize = `${gridSize}px ${gridSize}px`;
     bg.style.backgroundPosition = `${state.panX}px ${state.panY}px`;
   }
@@ -463,8 +561,11 @@ function centerOnNode(node) {
   const vpEl = document.getElementById('canvas-viewport');
   if (!vpEl) return;
   const rect = vpEl.getBoundingClientRect();
+  const insets = getSafeViewportInsets();
+  const safeCenterY = insets.top + (rect.height - insets.top - insets.bottom) / 2;
+  const cardH = getRenderedCardHeight(node);
   state.panX = Math.round(rect.width / 2 - (node.x + CARD_W / 2) * state.zoom);
-  state.panY = Math.round(rect.height / 2 - (node.y + 80) * state.zoom);
+  state.panY = Math.round(safeCenterY - (node.y + cardH / 2) * state.zoom);
   applyTransform();
   scheduleSaveViewport();
 }
@@ -474,22 +575,31 @@ function fitAllNodes() {
   const vpEl = document.getElementById('canvas-viewport');
   if (!vpEl || nodes.length === 0) return;
   const rect = vpEl.getBoundingClientRect();
+  const insets = getSafeViewportInsets();
+
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const n of nodes) {
+    const cardH = getRenderedCardHeight(n);
     minX = Math.min(minX, n.x);
     minY = Math.min(minY, n.y);
     maxX = Math.max(maxX, n.x + CARD_W);
-    maxY = Math.max(maxY, n.y + CARD_H_EST);
+    maxY = Math.max(maxY, n.y + cardH);
   }
-  const contentW = Math.max(320, maxX - minX + 100);
-  const contentH = Math.max(240, maxY - minY + 110);
-  const scale = Math.min(1.05, Math.max(0.35, Math.min(rect.width / contentW, rect.height / contentH)));
-  state.zoom = Number(scale.toFixed(2));
-  state.panX = Math.round((rect.width - (maxX - minX) * state.zoom) / 2 - minX * state.zoom);
-  state.panY = Math.round((rect.height - (maxY - minY) * state.zoom) / 2 - minY * state.zoom + 14);
+
+  const spanW = Math.max(CARD_W, maxX - minX);
+  const spanH = Math.max(160, maxY - minY);
+  const availW = Math.max(160, rect.width - insets.side * 2);
+  const availH = Math.max(160, rect.height - insets.top - insets.bottom);
+
+  const rawScale = Math.min(availW / spanW, availH / spanH);
+  const scale = Math.min(1.05, Math.max(MIN_ZOOM, rawScale));
+  state.zoom = Number((Math.floor(scale * 100) / 100).toFixed(2));
+
+  state.panX = Math.round(insets.side + (availW - spanW * state.zoom) / 2 - minX * state.zoom);
+  state.panY = Math.round(insets.top + (availH - spanH * state.zoom) / 2 - minY * state.zoom);
   applyTransform();
   scheduleSaveViewport();
 }
@@ -512,10 +622,8 @@ function renderEdges() {
   for (const child of nodes) {
     if (!child.parentId || !byId.has(child.parentId)) continue;
     const parent = byId.get(child.parentId);
-    const parentEl = document.getElementById(`node-${parent.id}`);
-    const childEl = document.getElementById(`node-${child.id}`);
-    const pH = parentEl ? parentEl.offsetHeight : CARD_H_EST;
-    const cH = childEl ? childEl.offsetHeight : CARD_H_EST;
+    const pH = getRenderedCardHeight(parent);
+    const cH = getRenderedCardHeight(child);
     const isSpine = isSpineNode(child) && Math.abs(child.x - parent.x) < 120;
     let d = '';
     if (isSpine) {
@@ -554,55 +662,91 @@ function renderTopbar() {
   setText('btn-back-trunk', L.backTrunk);
   setText('btn-add-trunk', L.addNode);
   setText('btn-auto-layout', L.autoLayout);
-  setText('btn-export', L.exportBtn);
+  setText('btn-export', state.confirmExportOverwrite ? L.exportOverwriteBtn : L.exportBtn);
   setText('btn-lang', L.langBtn);
   setText('kb-hint', L.kbBadge);
+
+  const expBtn = document.getElementById('btn-export');
+  if (expBtn) {
+    expBtn.classList.toggle('confirm-del', state.confirmExportOverwrite);
+    expBtn.classList.toggle('primary', !state.confirmExportOverwrite);
+  }
+
+  const undoBtn = document.getElementById('btn-undo-node');
+  if (undoBtn) {
+    if (state.deletedNodeCount > 0) {
+      undoBtn.style.display = 'inline-flex';
+      undoBtn.textContent = L.undoNodeBtn(state.deletedNodeCount);
+    } else {
+      undoBtn.style.display = 'none';
+    }
+  }
+
   const kbHint = document.getElementById('kb-hint');
   if (kbHint) kbHint.title = L.shortcutHint;
 
+  const titleBtn = document.getElementById('map-title-btn');
+  const statsEl = document.getElementById('map-stats');
   const clearPillBtn = document.getElementById('btn-clear-pill');
+  const overviewBtn = document.getElementById('btn-overview');
+  if (overviewBtn) overviewBtn.classList.toggle('active-tab', state.view === 'lecture' && state.lectureMode === 'full');
+
+  if (state.activeMap) {
+    const nodes = state.activeMap.nodes || [];
+    const mastered = nodes.filter((n) => n.status === 'mastered').length;
+    const review = nodes.filter((n) => n.status === 'review').length;
+    if (titleBtn) {
+      titleBtn.textContent = `📚 ${shortText(state.activeMap.title, 20)} ▾`;
+      titleBtn.title = state.activeMap.title;
+    }
+    if (statsEl) {
+      statsEl.textContent = `${nodes.length} ${L.nodesUnit} · 🟩${mastered} 🟨${review}`;
+    }
+  }
+
   if (clearPillBtn) {
-    const pinnedNode = findNode(state.pinnedNodeId);
+    const pinnedNode = state.pinnedNodeId ? findNode(state.pinnedNodeId) : null;
     if (pinnedNode) {
-      clearPillBtn.textContent = L.clearPillBtn(shortText(pinnedNode.title, 12));
       clearPillBtn.style.display = 'inline-flex';
+      clearPillBtn.textContent = L.clearPillBtn(shortText(pinnedNode.title, 12));
     } else {
       clearPillBtn.style.display = 'none';
     }
   }
 
-  if (!state.activeMap) return;
-  setText('map-title-btn', `📚 ${state.activeMap.title} ▾`);
-  const nodes = state.activeMap.nodes || [];
-  const mastered = nodes.filter((n) => n.status === 'mastered').length;
-  const review = nodes.filter((n) => n.status === 'review').length;
-  setText('map-stats', `${nodes.length} ${L.nodesUnit} · 🟩${mastered} 🟨${review}`);
+  renderBookshelf();
+}
 
-  const shelf = document.getElementById('bookshelf-panel');
-  if (!shelf) return;
-  shelf.style.display = state.bookshelfOpen ? 'block' : 'none';
-  if (!state.bookshelfOpen) return;
+function renderBookshelf() {
+  const panel = document.getElementById('bookshelf-panel');
+  if (!panel) return;
+  if (!state.bookshelfOpen) {
+    panel.style.display = 'none';
+    return;
+  }
+  const L = t();
+  const topbarEl = document.querySelector('.topbar');
+  panel.style.top = `${(topbarEl?.offsetHeight || 46) + 14}px`;
+  panel.style.display = 'block';
 
   const itemsHtml = state.mapsList
     .map((m) => {
+      const isAct = state.activeMap && m.id === state.activeMap.id;
       const isConfirming = state.confirmDeleteMapId === m.id;
-      const delBtn =
-        state.mapsList.length > 1
-          ? `<button class="${isConfirming ? 'btn sm danger confirm-del' : 'icon-btn danger'} shelf-del" data-del-map="${escapeHtml(m.id)}">${
-              isConfirming ? escapeHtml(L.confirmDelBtn) : '✕'
-            }</button>`
-          : '';
       return `
-        <div class="shelf-item ${m.id === state.activeMap.id ? 'active' : ''}" data-map-id="${escapeHtml(m.id)}">
-          <div class="shelf-main">
+        <div class="shelf-item ${isAct ? 'active' : ''}" data-switch-map="${escapeHtml(m.id)}">
+          <div>
             <div class="shelf-title">${escapeHtml(m.title)}</div>
-            <div class="shelf-meta">${m.nodeCount} ${L.nodesUnit} · 🟩${m.masteredCount}</div>
+            <div class="shelf-meta">${m.nodeCount} ${escapeHtml(L.nodesUnit)} · 🟩 ${m.masteredCount} · 🟨 ${m.reviewCount}</div>
           </div>
-          ${delBtn}
+          <button class="${isConfirming ? 'btn sm confirm-del' : 'icon-btn danger'}" data-del-map="${escapeHtml(m.id)}" aria-label="${escapeHtml(L.deleteNode)}">${
+            isConfirming ? escapeHtml(L.confirmDelBtn) : '✕'
+          }</button>
         </div>`;
     })
     .join('');
-  shelf.innerHTML = `
+
+  panel.innerHTML = `
     <div class="shelf-header">
       <span>${escapeHtml(L.bookshelfTitle)}</span>
       <div class="shelf-head-actions">
@@ -610,31 +754,37 @@ function renderTopbar() {
         <button class="btn sm primary" id="shelf-new-btn">${escapeHtml(L.newMapBtn)}</button>
       </div>
     </div>
-    <div class="shelf-list">${itemsHtml}</div>`;
+    ${itemsHtml}
+  `;
 
-  shelf.querySelector('#shelf-new-btn')?.addEventListener('click', (e) => {
+  panel.querySelector('#shelf-new-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
     state.bookshelfOpen = false;
+    renderBookshelf();
     openModal({ type: 'newMap' });
   });
-  shelf.querySelector('#shelf-restore-btn')?.addEventListener('click', async (e) => {
+
+  panel.querySelector('#shelf-restore-btn')?.addEventListener('click', async (e) => {
     e.stopPropagation();
     const res = await callTool('app_manage_map', { action: 'restore_trash' });
     if (res?.structuredContent) {
+      state.bookshelfOpen = false;
       applyPayload(res.structuredContent, false);
-      showToast(t().toastRestored);
+      showToast(L.toastRestored);
     }
   });
-  shelf.querySelectorAll('.shelf-item').forEach((el) => {
-    el.addEventListener('click', async () => {
-      const id = el.getAttribute('data-map-id');
-      state.confirmDeleteMapId = null;
+
+  panel.querySelectorAll('[data-switch-map]').forEach((el) => {
+    el.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-del-map]')) return;
+      const id = el.getAttribute('data-switch-map');
       state.bookshelfOpen = false;
       const res = await callTool('app_manage_map', { action: 'switch', mapId: id });
       if (res?.structuredContent) applyPayload(res.structuredContent, false);
     });
   });
-  shelf.querySelectorAll('.shelf-del').forEach((btn) => {
+
+  panel.querySelectorAll('[data-del-map]').forEach((btn) => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const id = btn.getAttribute('data-del-map');
@@ -643,9 +793,9 @@ function renderTopbar() {
         if (state.confirmDeleteTimer) clearTimeout(state.confirmDeleteTimer);
         state.confirmDeleteTimer = setTimeout(() => {
           state.confirmDeleteMapId = null;
-          if (state.bookshelfOpen) renderTopbar();
+          if (state.bookshelfOpen) renderBookshelf();
         }, 3500);
-        renderTopbar();
+        renderBookshelf();
         return;
       }
       state.confirmDeleteMapId = null;
@@ -684,28 +834,33 @@ function renderNodes() {
     const card = document.createElement('div');
     const kdCls = KIND_CLS[node.kind] || 'kd-branch';
     const isPinned = node.id === state.pinnedNodeId;
+    const kindText = L.kind[node.kind] || L.kind.branch;
+    const statusText = L.status[node.status] || L.status.todo;
     card.id = `node-${node.id}`;
     card.className = `syn-card ${kdCls} ${node.id === state.selectedNodeId ? 'selected' : ''}`;
+    card.tabIndex = 0;
+    card.setAttribute('role', 'group');
+    card.setAttribute('aria-label', `${node.title} (${kindText}, ${statusText})`);
     card.style.left = `${node.x}px`;
     card.style.top = `${node.y}px`;
     card.innerHTML = `
       <div class="card-header" data-drag-handle="1">
-        <span class="kind-badge ${kdCls}">${escapeHtml(L.kind[node.kind] || L.kind.branch)}${hasNotes(node) ? ' <span class="notes-flag">📖</span>' : ''}</span>
+        <span class="kind-badge ${kdCls}">${escapeHtml(kindText)}${hasNotes(node) ? ' <span class="notes-flag">📖</span>' : ''}</span>
         <div class="card-header-right">
           ${node.id === trunkId ? `<span class="trunk-flag">${escapeHtml(L.trunkFlag)}</span>` : ''}
-          <button class="status-pill" data-action="cycle-status">${escapeHtml(L.status[node.status] || L.status.todo)}</button>
+          <button class="status-pill" data-action="cycle-status" aria-label="${escapeHtml(statusText)}">${escapeHtml(statusText)}</button>
         </div>
       </div>
       <div class="card-title">${escapeHtml(node.title)}</div>
       ${node.question ? `<div class="card-question">❓ ${escapeHtml(node.question)}</div>` : ''}
       ${node.summary ? `<div class="card-summary">${escapeHtml(node.summary)}</div>` : ''}
       ${node.takeaway ? `<div class="card-takeaway">💡 ${escapeHtml(node.takeaway)}</div>` : ''}
-      ${node.codeRef ? `<div class="card-coderef" data-action="open-code">📄 ${escapeHtml(node.codeRef)}</div>` : ''}
+      ${node.codeRef ? `<button type="button" class="card-coderef" data-action="open-code">📄 ${escapeHtml(node.codeRef)}</button>` : ''}
       <div class="card-actions">
         <button class="act-btn primary-act" data-action="fork">${escapeHtml(L.forkBtn)}</button>
         <button class="act-btn ${isPinned ? 'pinned-act' : ''}" data-action="pin-context">${escapeHtml(isPinned ? L.pinnedBtn : L.pinBtn)}</button>
         <button class="act-btn lecture-act" data-action="lecture">${escapeHtml(L.lectureBtn)}</button>
-        <button class="act-btn icon-only" data-action="edit" title="${escapeHtml(L.editBtn)}">✎</button>
+        <button class="act-btn icon-only" data-action="edit" title="${escapeHtml(L.editBtn)}" aria-label="${escapeHtml(L.editBtn)}">✎</button>
       </div>`;
 
     const header = card.querySelector('[data-drag-handle="1"]');
@@ -734,6 +889,21 @@ function renderNodes() {
       dragStart = null;
       if (didMove) scheduleSaveViewport([{ id: node.id, x: node.x, y: node.y }]);
       else selectNode(node);
+    });
+
+    card.addEventListener('focus', () => {
+      selectNode(node);
+    });
+
+    card.addEventListener('keydown', (e) => {
+      if (e.target !== card) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openLecture(node.id);
+      } else if (e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        openModal({ type: 'edit', node });
+      }
     });
 
     card.addEventListener('click', (e) => {
@@ -908,7 +1078,7 @@ function buildNodeLectureHtml(order, L) {
     <header class="lec-head">
       <button class="btn sm" data-act="back">${escapeHtml(L.backToCanvas)}</button>
       <div class="lec-crumbs">${crumbsHtml}</div>
-      <button class="icon-btn" data-act="sync" title="Sync">↻</button>
+      <button class="icon-btn" data-act="sync" title="Sync" aria-label="Sync">↻</button>
     </header>
     <div class="lec-scroll">
       <article class="lec-article">
@@ -928,7 +1098,7 @@ function buildNodeLectureHtml(order, L) {
           <div class="sec-label">📖 ${escapeHtml(L.notesHeading)}</div>
           ${notesHtml}
         </section>
-        ${node.codeRef ? `<div class="card-coderef" data-act="code" data-id="${escapeHtml(node.id)}">📄 ${escapeHtml(node.codeRef)}</div>` : ''}
+        ${node.codeRef ? `<button type="button" class="card-coderef" data-act="code" data-id="${escapeHtml(node.id)}">📄 ${escapeHtml(node.codeRef)}</button>` : ''}
         ${buildSubBranchesHtml(node, L)}
         ${pagerHtml}
       </article>
@@ -965,7 +1135,7 @@ function buildFullLectureHtml(order, L) {
       <section class="full-sec ${chapter ? 'is-chapter' : ''}" id="sec-${escapeHtml(n.id)}" style="--d:${chapter ? 0 : depth}">
         <h${lvl} class="full-sec-title">
           <span>${STATUS_ICON[n.status] || '⬜'} ${escapeHtml(n.title)}</span>
-          <button class="icon-btn" data-act="open" data-id="${escapeHtml(n.id)}" title="${escapeHtml(L.lectureBtn)}">↗</button>
+          <button class="icon-btn" data-act="open" data-id="${escapeHtml(n.id)}" title="${escapeHtml(L.lectureBtn)}" aria-label="${escapeHtml(L.lectureBtn)}">↗</button>
         </h${lvl}>
         ${n.takeaway ? `<div class="full-takeaway">💡 ${inlineMd(n.takeaway)}</div>` : ''}
         ${n.summary ? `<div class="full-summary">${inlineMd(n.summary)}</div>` : ''}
@@ -978,7 +1148,7 @@ function buildFullLectureHtml(order, L) {
     <header class="lec-head">
       <button class="btn sm" data-act="back">${escapeHtml(L.backToCanvas)}</button>
       <div class="lec-crumbs"><span class="crumb-cur">${escapeHtml(L.fullLectureTitle)}</span></div>
-      <button class="icon-btn" data-act="sync" title="Sync">↻</button>
+      <button class="icon-btn" data-act="sync" title="Sync" aria-label="Sync">↻</button>
     </header>
     <div class="lec-scroll">
       <article class="lec-article">
@@ -1017,6 +1187,13 @@ function renderLecture() {
 }
 
 async function handleLectureClick(e) {
+  const linkEl = e.target.closest('a[data-ext-url]');
+  if (linkEl) {
+    e.preventDefault();
+    e.stopPropagation();
+    await openExternalLink(linkEl.getAttribute('data-ext-url'));
+    return;
+  }
   const el = e.target.closest('[data-act]');
   if (!el || !state.activeMap) return;
   const act = el.dataset.act;
@@ -1071,38 +1248,93 @@ async function handleLectureClick(e) {
 }
 
 async function openCodeFileInPane(rawPath) {
-  const clean = rawPath.split(':')[0].trim().replace(/\\/g, '/');
-  const uri = clean.startsWith('file://')
-    ? clean
-    : /^[a-zA-Z]:\//.test(clean)
-    ? `file:///${clean}`
-    : clean.startsWith('/')
-    ? `file://${clean}`
-    : null;
+  const uri = resolveCodeFileUri(rawPath);
   if (!uri) {
     showToast(rawPath);
     return;
   }
   try {
-    await app.request(
+    const res = await app.request(
       { method: 'com.google.antigravity/toggle-aux-pane', params: { tabType: 'fileView', uri } },
-      { ' ~standard': { version: 1, vendor: 'synapse', validate: (v) => ({ value: v }) } }
+      TOGGLE_AUX_PANE_SCHEMA
     );
+    if (res?.isError) {
+      showToast(t().toastFileOpenErr(rawPath), true);
+    }
   } catch {
-    showToast(rawPath);
+    showToast(t().toastFileOpenErr(rawPath), true);
   }
 }
 
 // ---------- Modals ----------
 
-function openModal(modalCfg) {
-  state.modal = modalCfg;
-  renderModal();
+function collectDescendantIds(nodes, rootId) {
+  const blocked = new Set([rootId]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const item of nodes) {
+      if (item.parentId && blocked.has(item.parentId) && !blocked.has(item.id)) {
+        blocked.add(item.id);
+        added = true;
+      }
+    }
+  }
+  return blocked;
 }
 
-function closeModal() {
-  state.modal = null;
+function readCurrentModalSnapshot() {
+  const overlay = document.getElementById('modal-overlay');
+  if (!overlay || !state.modal) return '';
+  if (state.modal.type === 'edit') {
+    return JSON.stringify({
+      title: overlay.querySelector('#ed-title')?.value ?? '',
+      kind: overlay.querySelector('#ed-kind')?.value ?? '',
+      status: overlay.querySelector('#ed-status')?.value ?? '',
+      parentId: overlay.querySelector('#ed-parent')?.value ?? '',
+      takeaway: overlay.querySelector('#ed-takeaway')?.value ?? '',
+      summary: overlay.querySelector('#ed-summary')?.value ?? '',
+      notes: overlay.querySelector('#ed-notes')?.value ?? '',
+      codeRef: overlay.querySelector('#ed-coderef')?.value ?? '',
+    });
+  }
+  if (state.modal.type === 'fork') {
+    return JSON.stringify({
+      q: overlay.querySelector('#fork-question')?.value ?? '',
+    });
+  }
+  return '';
+}
+
+function isModalDirty() {
+  if (!state.modal || !state.modalInitialSnapshot) return false;
+  return readCurrentModalSnapshot() !== state.modalInitialSnapshot;
+}
+
+function openModal(modalCfg) {
+  state.modal = modalCfg;
+  state.confirmDiscardModal = false;
+  state.confirmDeleteNodeId = null;
+  if (state.confirmDeleteNodeTimer) clearTimeout(state.confirmDeleteNodeTimer);
   renderModal();
+  state.modalInitialSnapshot = readCurrentModalSnapshot();
+}
+
+function requestCloseModal(force = false) {
+  if (!force && isModalDirty() && !state.confirmDiscardModal) {
+    state.confirmDiscardModal = true;
+    showToast(t().unsavedWarn, true);
+    const closeBtn = document.getElementById('modal-close');
+    if (closeBtn) closeBtn.classList.add('confirm-del');
+    return false;
+  }
+  state.modal = null;
+  state.modalInitialSnapshot = null;
+  state.confirmDiscardModal = false;
+  state.confirmDeleteNodeId = null;
+  if (state.confirmDeleteNodeTimer) clearTimeout(state.confirmDeleteNodeTimer);
+  renderModal();
+  return true;
 }
 
 function renderModal() {
@@ -1120,19 +1352,19 @@ function renderModal() {
   if (state.modal.type === 'newMap') {
     overlay.innerHTML = `
       <div class="modal-box">
-        <div class="modal-head"><span>${escapeHtml(L.newMapModalTitle)}</span><button class="icon-btn" id="modal-close">✕</button></div>
-        <label class="field-label">${escapeHtml(L.topicLabel)}</label>
+        <div class="modal-head"><span>${escapeHtml(L.newMapModalTitle)}</span><button class="icon-btn" id="modal-close" aria-label="${escapeHtml(L.cancel)}">✕</button></div>
+        <label class="field-label" for="new-map-title">${escapeHtml(L.topicLabel)}</label>
         <input id="new-map-title" class="text-input" placeholder="${escapeHtml(L.topicPlaceholder)}" />
         <div class="modal-foot">
           <button class="btn" id="modal-cancel">${escapeHtml(L.cancel)}</button>
           <button class="btn primary" id="modal-confirm-map">${escapeHtml(L.create)}</button>
         </div>
       </div>`;
-    overlay.querySelector('#modal-close').onclick = closeModal;
-    overlay.querySelector('#modal-cancel').onclick = closeModal;
+    overlay.querySelector('#modal-close').onclick = () => requestCloseModal(true);
+    overlay.querySelector('#modal-cancel').onclick = () => requestCloseModal(true);
     overlay.querySelector('#modal-confirm-map').onclick = async () => {
       const title = overlay.querySelector('#new-map-title').value.trim() || 'New Study Map';
-      closeModal();
+      requestCloseModal(true);
       const res = await callTool('app_manage_map', { action: 'create', title });
       if (res?.structuredContent) applyPayload(res.structuredContent, false);
     };
@@ -1144,7 +1376,7 @@ function renderModal() {
     const p = state.modal.parentNode;
     overlay.innerHTML = `
       <div class="modal-box">
-        <div class="modal-head"><span>${escapeHtml(L.forkFrom(p.title))}</span><button class="icon-btn" id="modal-close">✕</button></div>
+        <div class="modal-head"><span>${escapeHtml(L.forkFrom(p.title))}</span><button class="icon-btn" id="modal-close" aria-label="${escapeHtml(L.cancel)}">✕</button></div>
         <label class="field-label">${escapeHtml(L.branchKind)}</label>
         <div class="seg-row">
           <button class="seg-btn active" data-kind="question">${escapeHtml(L.kind.question)}</button>
@@ -1152,7 +1384,7 @@ function renderModal() {
           <button class="seg-btn" data-kind="code">${escapeHtml(L.kind.code)}</button>
           <button class="seg-btn" data-kind="trunk">${escapeHtml(L.kind.trunk)}</button>
         </div>
-        <label class="field-label">${escapeHtml(L.questionLabel)}</label>
+        <label class="field-label" for="fork-question">${escapeHtml(L.questionLabel)}</label>
         <textarea id="fork-question" class="text-area" rows="3" placeholder="${escapeHtml(L.questionPlaceholder)}"></textarea>
         <div class="modal-hint">${escapeHtml(canMessage ? L.forkHintMsg : L.forkHintNoMsg)}</div>
         <div class="modal-foot wrap">
@@ -1192,15 +1424,15 @@ function renderModal() {
       return { savedNodeId: res.structuredContent.savedNodeId, rawText };
     };
 
-    overlay.querySelector('#modal-close').onclick = closeModal;
+    overlay.querySelector('#modal-close').onclick = () => requestCloseModal(false);
     overlay.querySelector('#fork-only-card').onclick = async () => {
-      if (await createBranchNode()) closeModal();
+      if (await createBranchNode()) requestCloseModal(true);
     };
     if (canMessage) {
       overlay.querySelector('#fork-ask-here').onclick = async () => {
         const created = await createBranchNode();
         if (!created) return;
-        closeModal();
+        requestCloseModal(true);
         const trunk = findNode(state.activeMap.trunkNodeId) || p;
         await sendChatPrompt(
           L.promptBranchAsk({ map: state.activeMap, p, nodeId: created.savedNodeId, question: created.rawText, trunkTitle: trunk.title })
@@ -1209,7 +1441,7 @@ function renderModal() {
       overlay.querySelector('#fork-new-conv').onclick = async () => {
         const created = await createBranchNode();
         if (!created) return;
-        closeModal();
+        requestCloseModal(true);
         const msgRes = await sendChatPrompt(
           L.promptBranchNew({ map: state.activeMap, p, nodeId: created.savedNodeId, question: created.rawText }),
           true
@@ -1231,32 +1463,46 @@ function renderModal() {
 
   if (state.modal.type === 'edit') {
     const n = state.modal.node;
+    const blockedParents = collectDescendantIds(state.activeMap.nodes || [], n.id);
+    const parentChoices = (state.activeMap.nodes || []).filter((cand) => !blockedParents.has(cand.id));
+    const historyCount = Array.isArray(n.notesHistory) ? n.notesHistory.length : 0;
+
     overlay.innerHTML = `
       <div class="modal-box wide">
-        <div class="modal-head"><span>${escapeHtml(L.editNodeTitle)}</span><button class="icon-btn" id="modal-close">✕</button></div>
-        <label class="field-label">${escapeHtml(L.titleField)}</label>
+        <div class="modal-head"><span>${escapeHtml(L.editNodeTitle)}</span><button class="icon-btn" id="modal-close" aria-label="${escapeHtml(L.cancel)}">✕</button></div>
+        <label class="field-label" for="ed-title">${escapeHtml(L.titleField)}</label>
         <input id="ed-title" class="text-input" value="${escapeHtml(n.title)}" />
         <div class="row-2">
           <div>
-            <label class="field-label">${escapeHtml(L.branchKind)}</label>
+            <label class="field-label" for="ed-kind">${escapeHtml(L.branchKind)}</label>
             <select id="ed-kind" class="select-input">
               ${Object.entries(L.kind).map(([k, v]) => `<option value="${k}" ${n.kind === k ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
             </select>
           </div>
           <div>
-            <label class="field-label">${escapeHtml(L.statusField)}</label>
+            <label class="field-label" for="ed-status">${escapeHtml(L.statusField)}</label>
             <select id="ed-status" class="select-input">
               ${Object.entries(L.status).map(([k, v]) => `<option value="${k}" ${n.status === k ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
             </select>
           </div>
         </div>
-        <label class="field-label">${escapeHtml(L.takeawayField)}</label>
+        <label class="field-label" for="ed-parent">${escapeHtml(L.parentField)}</label>
+        <select id="ed-parent" class="select-input">
+          <option value="" ${!n.parentId ? 'selected' : ''}>${escapeHtml(L.rootOption)}</option>
+          ${parentChoices
+            .map((cand) => `<option value="${escapeHtml(cand.id)}" ${n.parentId === cand.id ? 'selected' : ''}>${escapeHtml(shortText(cand.title, 42))}</option>`)
+            .join('')}
+        </select>
+        <label class="field-label" for="ed-takeaway">${escapeHtml(L.takeawayField)}</label>
         <input id="ed-takeaway" class="text-input" value="${escapeHtml(n.takeaway)}" />
-        <label class="field-label">${escapeHtml(L.summaryField)}</label>
+        <label class="field-label" for="ed-summary">${escapeHtml(L.summaryField)}</label>
         <textarea id="ed-summary" class="text-area" rows="2">${escapeHtml(n.summary)}</textarea>
-        <label class="field-label">${escapeHtml(L.notesField)}</label>
-        <textarea id="ed-notes" class="text-area mono" rows="12">${escapeHtml(n.notes || '')}</textarea>
-        <label class="field-label">${escapeHtml(L.codeRefField)}</label>
+        <div class="field-head-row">
+          <label class="field-label" for="ed-notes">${escapeHtml(L.notesField)}</label>
+          ${historyCount > 0 ? `<button type="button" class="btn sm" id="ed-restore-prev">${escapeHtml(L.restorePrevNotesBtn(historyCount))}</button>` : ''}
+        </div>
+        <textarea id="ed-notes" class="text-area mono" rows="11">${escapeHtml(n.notes || '')}</textarea>
+        <label class="field-label" for="ed-coderef">${escapeHtml(L.codeRefField)}</label>
         <input id="ed-coderef" class="text-input" value="${escapeHtml(n.codeRef)}" />
         <div class="modal-foot between">
           <button class="btn danger" id="ed-delete">${escapeHtml(L.deleteNode)}</button>
@@ -1267,22 +1513,56 @@ function renderModal() {
         </div>
       </div>`;
 
-    overlay.querySelector('#modal-close').onclick = closeModal;
-    overlay.querySelector('#ed-delete').onclick = async () => {
-      closeModal();
+    overlay.querySelector('#modal-close').onclick = () => requestCloseModal(false);
+
+    overlay.querySelector('#ed-restore-prev')?.addEventListener('click', () => {
+      const prevVer = n.notesHistory?.[n.notesHistory.length - 1];
+      if (!prevVer) return;
+      overlay.querySelector('#ed-notes').value = prevVer.notes || '';
+      showToast(L.toastPrevNotesLoaded);
+    });
+
+    const delBtn = overlay.querySelector('#ed-delete');
+    delBtn.onclick = async () => {
+      if (state.confirmDeleteNodeId !== n.id) {
+        state.confirmDeleteNodeId = n.id;
+        delBtn.textContent = L.confirmDeleteNode;
+        delBtn.classList.add('confirm-del');
+        if (state.confirmDeleteNodeTimer) clearTimeout(state.confirmDeleteNodeTimer);
+        state.confirmDeleteNodeTimer = setTimeout(() => {
+          state.confirmDeleteNodeId = null;
+          if (delBtn.isConnected) {
+            delBtn.textContent = L.deleteNode;
+            delBtn.classList.remove('confirm-del');
+          }
+        }, 4000);
+        return;
+      }
+      requestCloseModal(true);
       if (state.view === 'lecture' && state.lectureNodeId === n.id) state.lectureMode = 'full';
       const res = await callTool('app_delete_node', { mapId: state.activeMap.id, nodeId: n.id });
-      if (res?.structuredContent) applyPayload(res.structuredContent, true);
+      if (res?.structuredContent) {
+        applyPayload(res.structuredContent, true);
+        showToast(L.toastNodeDeleted);
+      }
     };
+
     overlay.querySelector('#ed-set-trunk').onclick = async () => {
-      closeModal();
+      if (isModalDirty() && !state.confirmDiscardModal) {
+        requestCloseModal(false);
+        return;
+      }
+      requestCloseModal(true);
       const res = await callTool('app_focus_node', { mapId: state.activeMap.id, nodeId: n.id, markAsTrunk: true });
       if (res?.structuredContent) applyPayload(res.structuredContent, true);
     };
+
     overlay.querySelector('#ed-save').onclick = async () => {
+      const parentVal = overlay.querySelector('#ed-parent').value.trim();
       const updates = {
         mapId: state.activeMap.id,
         nodeId: n.id,
+        parentId: parentVal || null,
         title: overlay.querySelector('#ed-title').value.trim(),
         kind: overlay.querySelector('#ed-kind').value,
         status: overlay.querySelector('#ed-status').value,
@@ -1292,7 +1572,7 @@ function renderModal() {
         codeRef: overlay.querySelector('#ed-coderef').value.trim(),
         setActive: false,
       };
-      closeModal();
+      requestCloseModal(true);
       const res = await callTool('app_save_node', updates);
       if (res?.structuredContent) applyPayload(res.structuredContent, true);
     };
@@ -1319,7 +1599,7 @@ function goBackToTrunk() {
 }
 
 function zoomBy(delta) {
-  state.zoom = Math.min(1.75, Math.max(0.35, Number((state.zoom + delta).toFixed(2))));
+  state.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((state.zoom + delta).toFixed(2))));
   applyTransform();
   scheduleSaveViewport();
 }
@@ -1359,7 +1639,7 @@ function setupInteractions() {
       const mouseX = e.clientX - rect.left;
       const mouseY = e.clientY - rect.top;
       const prevZoom = state.zoom;
-      const nextZoom = Math.min(1.75, Math.max(0.35, Number((prevZoom * (e.deltaY < 0 ? 1.09 : 0.91)).toFixed(3))));
+      const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((prevZoom * (e.deltaY < 0 ? 1.09 : 0.91)).toFixed(3))));
       state.panX = Math.round(mouseX - ((mouseX - state.panX) / prevZoom) * nextZoom);
       state.panY = Math.round(mouseY - ((mouseY - state.panY) / prevZoom) * nextZoom);
       state.zoom = nextZoom;
@@ -1370,6 +1650,9 @@ function setupInteractions() {
   );
 
   document.getElementById('lecture-page').addEventListener('click', handleLectureClick);
+  document.getElementById('modal-overlay').addEventListener('click', (e) => {
+    if (e.target.id === 'modal-overlay') requestCloseModal(false);
+  });
 
   document.getElementById('map-title-btn').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1379,6 +1662,15 @@ function setupInteractions() {
   });
   document.getElementById('btn-overview').addEventListener('click', () => openFullLecture(state.selectedNodeId));
   document.getElementById('btn-clear-pill').addEventListener('click', () => clearContextPill(false));
+  document.getElementById('btn-undo-node')?.addEventListener('click', async () => {
+    if (!state.activeMap) return;
+    const res = await callTool('app_restore_node', { mapId: state.activeMap.id });
+    if (res?.structuredContent) {
+      applyPayload(res.structuredContent, true);
+      const restored = findNode(res.structuredContent.restoredNodeId);
+      showToast(t().toastNodeRestored(restored?.title || 'Node'));
+    }
+  });
   document.getElementById('btn-lang').addEventListener('click', () => {
     state.lang = state.lang === 'zh' ? 'en' : 'zh';
     renderAll();
@@ -1392,16 +1684,38 @@ function setupInteractions() {
   });
   document.getElementById('btn-auto-layout').addEventListener('click', async () => {
     if (!state.activeMap) return;
-    const res = await callTool('app_auto_layout', { mapId: state.activeMap.id });
+    const measuredHeights = collectMeasuredCardHeights();
+    const res = await callTool('app_auto_layout', { mapId: state.activeMap.id, measuredHeights });
     if (res?.structuredContent) {
       applyPayload(res.structuredContent, false);
+      requestAnimationFrame(() => fitAllNodes());
       showToast(t().toastLayout);
     }
   });
   document.getElementById('btn-sync').addEventListener('click', refreshState);
   document.getElementById('btn-export').addEventListener('click', async () => {
     if (!state.activeMap) return;
-    const res = await callTool('app_export_canvas', { mapId: state.activeMap.id });
+    const overwrite = state.confirmExportOverwrite;
+    state.confirmExportOverwrite = false;
+    if (state.confirmExportTimer) clearTimeout(state.confirmExportTimer);
+    renderTopbar();
+
+    const res = await callTool('app_export_canvas', { mapId: state.activeMap.id, overwrite }, { silentError: !overwrite });
+    if (res?.isError) {
+      const errMsg = res.content?.[0]?.text || '';
+      if (/already exists/i.test(errMsg) && !overwrite) {
+        state.confirmExportOverwrite = true;
+        renderTopbar();
+        showToast(t().toastExportExists);
+        state.confirmExportTimer = setTimeout(() => {
+          state.confirmExportOverwrite = false;
+          renderTopbar();
+        }, 4500);
+        return;
+      }
+      showToast(errMsg || 'Export failed', true);
+      return;
+    }
     if (res?.structuredContent?.outPath) showToast(t().toastExported(res.structuredContent.outPath));
   });
   document.getElementById('zoom-in').addEventListener('click', () => zoomBy(0.12));
@@ -1412,7 +1726,7 @@ function setupInteractions() {
     const tag = e.target?.tagName;
     const inEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
     if (e.key === 'Escape') {
-      if (state.modal) closeModal();
+      if (state.modal) requestCloseModal(false);
       else if (state.bookshelfOpen) {
         state.bookshelfOpen = false;
         state.confirmDeleteMapId = null;
@@ -1447,7 +1761,7 @@ function setupInteractions() {
     } else if (k === 'g') {
       e.preventDefault();
       openFullLecture(state.selectedNodeId);
-    } else if (k === 'r' || e.key === 'Enter') {
+    } else if (k === 'r' || (e.key === 'Enter' && !e.target?.closest?.('button, a'))) {
       if (state.selectedNodeId) {
         e.preventDefault();
         openLecture(state.selectedNodeId);
@@ -1485,7 +1799,15 @@ app.onhostcontextchanged = (ctx) => {
 
 // Debug/preview hook (harmless in production; lets local previews drive the UI without a host).
 if (typeof window !== 'undefined') {
-  window.__synapseDebug = { state, applyPayload, openLecture, openFullLecture, closeLecture };
+  window.__synapseDebug = {
+    state,
+    applyPayload,
+    openLecture,
+    openFullLecture,
+    closeLecture,
+    fitAllNodes,
+    resolveCodeFileUri,
+  };
 }
 
 async function boot() {

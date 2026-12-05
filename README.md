@@ -1,82 +1,65 @@
 # Study Synapse
 
-**Visual non-linear study map and branching canvas for Google Antigravity.**
+**Visual non-linear study map, branching canvas, and full-page Markdown lecture reader for Google Antigravity.**
 
-Keep your main learning syllabus clean and linear while freely forking side-questions onto an interactive spatial canvas—then export your entire study tree directly to **Obsidian Canvas (`.canvas`)**.
+Keep your main learning syllabus clean and progressive while freely forking side-questions onto an interactive spatial canvas, reading structured Markdown lecture notes in a full-pane reader, and exporting non-overlapping whiteboards to **Obsidian Canvas (`.canvas`)**.
 
 [简体中文说明](#简体中文说明)
 
 ---
 
-## Why Study Synapse?
+## Key Features (v1.0.4)
 
-Studying complex topics (distributed systems, ML papers, unfamiliar codebases, or algorithms) in a single linear chat thread creates a classic dilemma:
-- Asking 3 tangent *"Wait, how does X work under the hood?"* questions buries your main learning progress and bloats context;
-- Opening a brand-new blank chat loses your current context and forces you to re-explain everything.
-
-**Study Synapse** brings an interactive **MCP App** canvas directly into Antigravity's side pane (**Aux Pane**):
-1. **Main Spine vs. Side Branches**: Progress down your structured **Trunk** nodes (`● Trunk`), and click **`+ Fork`** on any card to sprout side branches (`? Question`, `↳ Branch`, `</> Code`) to the right.
-2. **Dual-Mode Branching Q&A**:
-   - **Ask in Current Chat (Pinned Context)**: Automatically attaches a `[Study Synapse Focus]` context pill and records the distilled takeaway back onto your branch card.
-   - **Spawn Isolated Background Thread**: Launches a fresh background conversation pre-loaded with parent context (`target: "new"`), keeping your primary study thread 100% noise-free.
-3. **4-Stage Mastery Tracking**: Cycle each concept card through `⬜ Todo` → `🟦 Learning` → `🟨 Review` → `🟩 Mastered`.
-4. **Multi-Map Bookshelf & 1-Click Obsidian Export**: Switch across multiple study topics and export standard [JSON Canvas 1.0](https://jsoncanvas.org/) (`.canvas`) files ready to open in Obsidian.
-5. **Bilingual Adaptive UI**: Automatically adapts to Light/Dark themes and English / Simplified Chinese (`EN` / `中文` toggle).
+1. **Progressive Spine + Non-Overlapping Branch Tree**:
+   - Grow **Trunk** nodes (`● Trunk`) one verified section at a time along the left spine, and click **`+ Fork`** on any card to sprout side branches (`? Question`, `↳ Branch`, `</> Code`) to the right with dynamic height-aware collision avoidance.
+2. **Full-Pane Markdown Lecture Reader (`📖 Notes` & `📖 Full Notes`)**:
+   - Double-click or press `Enter` on any card to open structured lecture notes (`## Core idea`, comparison tables, pitfalls, `code`, `[external links](https://...)`, task lists, `$math$`), or read the entire map continuously with a table of contents.
+3. **Model Readback & Non-Destructive History (`read_study_node`)**:
+   - Dedicated read-only MCP tool lets the agent read or search existing lecture notes before editing, backed by `notesMode: "append"`, per-node `notesHistory`, two-step delete confirmation, 1-click node/map undo, and rotating disk snapshots in `backups/`.
+4. **Dual-Mode Branching Q&A**:
+   - **Ask in Chat (`🎯 Pin`)**: Attaches a `[Study Synapse Focus]` context pill to your chat input.
+   - **New Thread (`↗ New Thread`)**: Spawns an isolated background thread (`target: "new"`) for deep tangents.
+5. **Obsidian Canvas 1.0 Export**:
+   - Exports full-height, non-overlapping `.canvas` whiteboards with extension validation and overwrite protection.
+6. **Responsive & Keyboard Accessible**:
+   - Adapts cleanly down to narrow `420px` side panes, supports Light/Dark themes, `EN` / `中文` toggle, and keyboard card navigation (`Tab`, `Enter`, `G`, `F`, `T`, `←`/`→`).
 
 ---
 
-## Prerequisites
+## Prerequisites & Installation
 
-- **Node.js `>= 20`** available on your system `PATH` (`node -v`).
-- **Zero runtime `npm install` required**—both the MCP server (`scripts/mcp-server.mjs`) and the sandboxed UI (`scripts/app.html`) ship as self-contained bundles.
-
-## Installation
-
-### Install via Antigravity CLI (GitHub Direct)
+- **Node.js `>= 20`** on `PATH` (zero runtime `npm install` required; `scripts/mcp-server.mjs` and `scripts/app.html` ship pre-bundled).
 
 ```bash
 agy plugin install https://github.com/jarv1s-csn/study-synapse
 ```
 
-### Install via Antigravity Marketplace (Once Listed)
-
-```bash
-agy plugin install study-synapse@antigravity-plugins-partners
-```
-
-Or open directly in the Antigravity App: `antigravity://plugin/study-synapse?marketplace=antigravity-plugins-partners`
-
 ---
 
-## Included Components
+## Included MCP Tools & Skill
 
 | Component | Name | Description |
 | :--- | :--- | :--- |
-| **MCP App Entrypoint** | `open_synapse` | Opens or refreshes the **Study Synapse** panel in the right Side Pane (`aux_pane`) or left Global Sidebar (`global`). |
-| **MCP Tool** | `create_study_map` | Creates a structured study map with initial trunk & branch nodes. |
-| **MCP Tool** | `upsert_node` | Adds or updates trunk, branch, question, code-inspection, or summary cards with automatic non-overlapping tree layout. |
-| **MCP Tool** | `export_obsidian_canvas` | Exports any study map to a JSON Canvas 1.0 `.canvas` file (defaults to `~/Documents/Study-Synapse/` or `$OBSIDIAN_VAULT_DIR` if set). |
-| **Skill** | `/study-synapse` | Guides the agent to maintain clean trunk/branch topology and write concise takeaways back onto your study map. |
-
-## Quick Usage
-
-1. Click **`+`** in the Antigravity right **Side Pane** and select **Study Synapse** (or simply ask in chat: *"Open Study Synapse and map out a learning plan for Raft consensus"*).
-2. Click any card's **`+ Fork`** button to ask a side-question, or **`🎯 Pin`** to attach that node's context pill to your chat input.
-3. Click **`⏎ Trunk`** anytime to recenter on your active main-line step, or **`Export .canvas`** to save an Obsidian whiteboard.
+| **MCP App Entrypoint** | `open_synapse` | Opens or refreshes Study Synapse in the Side Pane (`aux_pane`) or Global Sidebar (`global`). Matches existing map titles safely without creating accidental duplicates. |
+| **MCP Tool** | `create_study_map` | Creates a new study map (recommended: start with the current active trunk step and grow progressively). |
+| **MCP Tool** | `upsert_node` | Adds or updates a node (validates `nodeId`/`parentId`, supports `notesMode: "replace" \| "append"`, archives `notesHistory`). |
+| **MCP Tool** | `read_study_node` | Reads full lecture notes and child rollups for a node, or searches across the map by keyword. |
+| **MCP Tool** | `export_obsidian_canvas` | Exports a non-overlapping JSON Canvas 1.0 `.canvas` file (validates `.canvas` suffix and guards existing files unless `overwrite: true`). |
+| **Skill** | `/study-synapse` | Guides progressive card creation, mandatory structured lecture notes, read-before-edit safety, and verified mastery tracking. |
 
 ---
 
 ## 简体中文说明
 
-**Study Synapse** 是一款专为 Google Antigravity 打造的**非线性学习会话地图与知识分支画布插件（原生 MCP App）**，灵感源自会话分支画布理念。
+**Study Synapse** 是面向 Google Antigravity 的**非线性学习分支画布与全幅讲义阅读器插件（原生 MCP App）**。
 
-### 核心功能
-- **主干与旁支分离**：主线课程/模块沿纵向主轴推进；遇到陌生细节点击卡片上的 **`+ 分支追问`** 即可向右分叉，不再把主对话冲歪。
-- **双模式分支提问**：支持「在本会话挂载节点胶囊定点追问」或「一键拉起独立后台子会话深挖」，回答结论自动沉淀回对应分支卡片，问完点 **`⏎ 回主干`** 秒回主线。
-- **四态掌握度标记**：支持 `⬜ 待学`、`🟦 进行中`、`🟨 待巩固`、`🟩 稳定` 一键切换，内置多课题地图书架与防重叠自动排布。
-- **一键导出 Obsidian 白板**：支持导出标准 JSON Canvas 1.0（`.canvas`）文件（若配置环境变量 `OBSIDIAN_VAULT_DIR` 则默认导出至该目录，否则保存至 `~/Documents/Study-Synapse/`）。
+### 核心能力
+- **按节稳步生长 + 动态防重叠排布**：主线纵向推进（验收一节再长一卡，不提前堆空树）；遇到卡点点 **`+ 分支追问`** 向右分叉，按真实卡片高度自动避让零叠压。
+- **全幅沉浸式讲义阅读器**：双击卡片或按回车打开单节讲义，点顶栏 **`📖 全篇讲义`** 通读全图目录与正文，支持表格、代码块、可点击外链、公式与任务列表。
+- **数据防呆与安全历史**：内置 `read_study_node` 供 AI 修改前读取旧讲义，支持 `append` 追加、节点讲义历史回滚、删节点二次确认与一键撤销、以及 `backups/` 自动轮转快照。
+- **窄侧栏适配与 Obsidian 导出**：兼容 `420px` 窄侧栏全图缩放不裁边，一键导出无重叠 `.canvas` 白板。
 
-### 开发与构建（Contributors）
+### 开发与验证
 
 ```bash
 npm install
